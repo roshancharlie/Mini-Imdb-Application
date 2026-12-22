@@ -54,6 +54,13 @@ def cosine(X):
     return (X @ X.T).toarray()
 
 
+def tanimoto(X):
+    B = (X > 0).astype(np.float32)
+    both = (B @ B.T).toarray()
+    size = np.asarray(B.sum(1)).ravel()
+    return both / np.maximum(size[:, None] + size[None, :] - both, 1)
+
+
 class Data:
     def __init__(self, cand_cat, truth, queries):
         self.truth = truth
@@ -148,6 +155,10 @@ def run(title, data, counts, emb, cand_cat, emb_w=0.35, year_w=0.2, tau=10):
             return content[:, q] + data.year(s[0], s[1], name)[:, q]
         table.scores(f'1 {name} year bonus (w, scale)', best(data, list(itertools.product(W, TAU)), score), score)
 
+    T = tanimoto(counts)                                                        # 2 chemistry
+    table.scores('2 Tanimoto instead of count cosine (emb, w, decay)', best(data, grid3, hybrid(T)), hybrid(T))
+    del T
+
     return table.base[0]
 
 
@@ -155,6 +166,7 @@ def self_check():
     d = Data.__new__(Data)
     d.genres = np.eye(2, dtype=np.float32)
     assert np.allclose(d.hill(np.array([[0, 0], [0, 1]])), [1, 2])
+    assert np.isclose(tanimoto(csr_matrix([[2, 1, 0], [1, 0, 1]]))[0, 1], 1 / 3)
 
 
 def main():
