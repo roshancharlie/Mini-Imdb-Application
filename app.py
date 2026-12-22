@@ -71,8 +71,7 @@ def card_list(rows) -> str:
 
 def show_title(i, diversity, type_filter, platforms):
     if not i:
-        return '', None, ''
-    from mini_imdb.data import tmdb
+        return '', ''
     r = catalog().loc[i]
     details = (f"## {r.title} ({r.year})\n{r.type} · {', '.join(r.genres)} · {r.age_rating} "
                f"{'· %d min' % r.duration_min if pd.notna(r.duration_min) else ''} {rating_text(i)}\n\n"
@@ -84,27 +83,43 @@ def show_title(i, diversity, type_filter, platforms):
         recs_md = card_list(recs)
     except (ImportError, FileNotFoundError):
         recs_md = MISSING.format(what='The recommender index', cmd='python scripts/build_index.py')
-    url = tmdb.poster_url(r.title, int(r.year))
-    return details, gr.Image(value=url, visible=bool(url)), recs_md
+    return details, recs_md
 
 
-def title_reviews(i) -> list[str]:
-    """Offline IMDb reviews (Stanford review set) first, then TMDB if a key is set."""
-    if not i:
-        return []
-    from mini_imdb.data import tmdb
-    from mini_imdb.reviews.store import reviews_for
-    imdb_id = ratings()['imdb_id'].get(i) if 'imdb_id' in ratings() else None
-    found = reviews_for(imdb_id) if isinstance(imdb_id, str) else []
+def wiki(i) -> dict:
+    from mini_imdb.data import wikipage
     r = catalog().loc[i]
-    return found or tmdb.reviews(r.title, int(r.year), n=20)
+    return wikipage.lookup(i, r.title, int(r.year), r.type)
+
+
+def poster(i):
+    """A free-licence image from the title's Wikipedia article; most film posters there are non-free, so often none."""
+    url = wiki(i).get('image') if i else None
+    return gr.Image(value=url, visible=bool(url))
+
+
+def title_reviews(i) -> tuple[list[str], str]:
+    """Critics' reception from Wikipedia, then offline IMDb user reviews; and a note with critics' scores and sources."""
+    if not i:
+        return [], ''
+    from mini_imdb.reviews.store import reviews_for
+    w = wiki(i)
+    critics = w.get('reception', [])
+    imdb_id = ratings()['imdb_id'].get(i) if 'imdb_id' in ratings() else None
+    users = reviews_for(imdb_id) if isinstance(imdb_id, str) else []
+    sources = ([f"critics' reception from [Wikipedia]({w['url']}) (CC BY-SA 4.0)"] if critics else []) + \
+              (['IMDb user reviews from the Stanford Large Movie Review Dataset'] if users else [])
+    scores = ''.join(f'\n- {x}' for x in w.get('scores', [])[:3])
+    note = (f"**Critics' scores**{scores}\n\n" if scores else '') + \
+           (f"<small>Sources: {'; '.join(sources)}</small>" if sources else '')
+    return critics + users, note
 
 
 def review_columns(i):
     """Most convincing positive and critical reviews, side by side."""
-    revs = title_reviews(i)
+    revs, source = title_reviews(i)
     if not revs:
-        none = '_No reviews found for this title (offline set or TMDB)._'
+        none = '_No reviews found for this title on Wikipedia or in the offline set._'
         return none, ''
     from mini_imdb.reviews.sentiment import split_reviews
     try:
@@ -118,7 +133,7 @@ def review_columns(i):
         return '\n\n'.join(
             f"**{d['prob']:.0%} sure**{' · ' + ', '.join(d['aspects']) if d.get('aspects') else ''}  \n"
             f"<small>{d['text'][:600]}{'…' if len(d['text']) > 600 else ''}</small>" for d in items)
-    return fmt(pos, 'positive'), fmt(neg, 'critical')
+    return fmt(pos, 'positive') + '\n\n' + source, fmt(neg, 'critical')
 
 
 def acclaimed_table(type_filter, genre, decade, platform, hidden):
@@ -159,14 +174,12 @@ def playlist_md(hours, mood, platforms, *picks):
 
 
 def analyze_reviews(text, title_id):
-    from mini_imdb.data import tmdb
     from mini_imdb.reviews.sentiment import aspects, predict
     reviews = [t for t in text.split('\n\n') if t.strip()] if text and text.strip() else []
     if not reviews and title_id:
-        r = catalog().loc[title_id]
-        reviews = tmdb.reviews(r.title, int(r.year), n=5)
+        reviews, _ = title_reviews(title_id)
         if not reviews:
-            return '_No reviews to analyse. Paste one, or set `TMDB_API_KEY` to fetch reviews._'
+            return '_No reviews found for this title on Wikipedia or in the offline set._'
     if not reviews:
         return '_Paste a review (separate several with a blank line)._'
     try:
@@ -204,7 +217,7 @@ with gr.Blocks(title='Mini IMDb') as demo:
             plat_f = gr.CheckboxGroup(PLATFORMS, label='Only on (optional)')
             diversity = gr.Slider(0, 0.5, value=DIVERSITY, step=0.05, label='More variety in "You may also like"')
         with gr.Row():
-            poster = gr.Image(label='Poster', height=360, scale=1, show_label=False, visible=False)
+            poster_img = gr.Image(label='Poster', height=360, scale=1, show_label=False, visible=False)
             details = gr.Markdown(scale=3)
         gr.Markdown('### You may also like')
         recs = gr.Markdown()
@@ -219,7 +232,8 @@ with gr.Blocks(title='Mini IMDb') as demo:
         # always_last: only the newest keystroke is answered, so stale replies can't pile up and undo a pick
         query.key_up(suggest, [type_f], query, trigger_mode='always_last', show_progress='hidden')
         for ev in (query.change, diversity.release, type_f.change, plat_f.change):
-            ev(show_title, [query, diversity, type_f, plat_f], [details, poster, recs])
+            ev(show_title, [query, diversity, type_f, plat_f], [details, recs])
+        query.change(poster, query, poster_img)
         query.change(review_columns, query, [pos_reviews, neg_reviews])
 
     with gr.Tab('Critically acclaimed'):
@@ -257,7 +271,7 @@ with gr.Blocks(title='Mini IMDb') as demo:
 
     with gr.Tab('Review analyzer'):
         r_text = gr.Textbox(lines=6, label='Paste a review (several: separate with a blank line)')
-        gr.Markdown('_Or leave it empty and pick a title in the Search tab to fetch reviews from TMDB (needs `TMDB_API_KEY`)._')
+        gr.Markdown('_Or leave it empty and pick a title in the Search tab to analyse its reviews._')
         r_btn = gr.Button('Analyse', variant='primary')
         r_out = gr.Markdown()
         r_btn.click(analyze_reviews, [r_text, query], r_out)
