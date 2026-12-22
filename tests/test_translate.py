@@ -2,6 +2,7 @@
 import sys
 
 import pytest
+
 import requests
 
 from mini_imdb.data import translate
@@ -85,3 +86,16 @@ def test_accented_text_under_the_byte_limit_is_one_request(monkeypatch):
     text = 'canción ' * 40
     translate.to_english([text], ['es'])
     assert sent == [text]
+
+
+def test_provider_error_with_odd_json_attribute_never_raises(tmp_path, monkeypatch):
+    from mini_imdb.data import translate as tr
+
+    class Odd(Exception):
+        json = 'not a dict'  # some provider errors carry a non-dict body
+
+    def boom(text, src):
+        raise Odd('server said no')
+    monkeypatch.setattr(tr, 'CACHE', tmp_path / 'translations.parquet')
+    monkeypatch.setattr(tr, '_translate', boom)
+    assert tr.to_english(['Hola, ¿cómo estás?'], ['es']) == ['Hola, ¿cómo estás?']

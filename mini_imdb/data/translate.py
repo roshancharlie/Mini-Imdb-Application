@@ -129,7 +129,8 @@ def to_english(texts: list[str], src_langs: list[str] | None = None) -> list[str
                         online = False
                         print(f'translation stopped: {str(error)[:200]}')
                     except Exception as error:  # the package raises its own errors, with MyMemory's status
-                        status = getattr(error, 'json', {}).get('responseStatus')
+                        body = getattr(error, 'json', None)
+                        status = body.get('responseStatus') if isinstance(body, dict) else None
                         online = str(status) != '429' and 'MYMEMORY WARNING' not in str(error)
                         print(f'not translated ({status}): {str(error)[:200]}')
                     if len(new) >= 20:
