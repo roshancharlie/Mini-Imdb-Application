@@ -34,6 +34,7 @@ INDUSTRY = {'Hindi': 'Bollywood', 'United Kingdom': 'British', 'India': 'Indian'
             'Canada': 'Canadian', 'France': 'French', 'Japan': 'Japanese', 'South Korea': 'Korean',
             'Spain': 'Spanish', 'China': 'Chinese', 'Germany': 'German', 'Italy': 'Italian', 'Mexico': 'Mexican',
             'Australia': 'Australian', 'Egypt': 'Egyptian', 'Turkey': 'Turkish', 'Nigeria': 'Nigerian'}
+NOT_A_GENRE = {'international', 'british', 'korean', 'spanish-language', 'independent', 'special interest'}
 
 
 def mutual_knn(similarity, n, k, floor_q=FLOOR_Q, chunk=1000):
@@ -217,7 +218,7 @@ def names(cat, labels, region, wikidata, top=3, min_share=0.2):
         score = {t: h / len(rows) * math.log(len(docs) / df[t]) for t, h in here.items()
                  if h >= need and t not in genre_names}
         terms = sorted(score, key=lambda t: (-score[t], t))[:top]
-        kinds = Counter(g for r in rows for g in genre_lists[r])
+        kinds = Counter(g for r in rows for g in genre_lists[r] if g not in NOT_A_GENRE)
         genre = min(kinds, key=lambda g: (-kinds[g], g)) if kinds else 'titles'
         known = Counter(region[r] for r in rows if region[r])
         lead = ''
