@@ -38,6 +38,18 @@ def test_indian_sweep_is_a_later_hop(monkeypatch):
     assert ex.expand({'Q1'}, target=1)[1] == {'Q1': 0, 'Q9': 2}
 
 
+def test_infobox_people_are_hop_1b(monkeypatch):
+    monkeypatch.setattr(ex, 'run', lambda people, *a: [{'w': 'Q7'}] if 'Q200' in people else [{'w': 'Q2'}])
+    monkeypatch.setattr(ex, 'indian_works', set)
+    monkeypatch.setattr(ex, 'fetch_facts', lambda works: {w: facts(P161=['Q100']) for w in works})
+    added = set()
+    _, hop = ex.expand({'Q1'}, target=1, infobox={'Q100', 'Q200'}, added=added)
+    assert hop == {'Q1': 0, 'Q2': 1, 'Q7': 1} and added == {'Q7'}
+    _, people = ex.build_rows({'Q1': facts(label=[('en', 'A')], P161=['Q100', 'Q101'])}, {'Q1': 0}, {},
+                              {'Q100': 'x', 'Q101': 'y'}, {}, {}, infobox={'Q100'})
+    assert dict(zip(people.qid, people.cast_source)) == {'Q100': 'both', 'Q101': 'wikidata'}
+
+
 def test_run_splits_a_batch_that_times_out(monkeypatch):
     def fake_sparql(query):
         if len(query) > 1:

@@ -1,7 +1,8 @@
 """Expand the catalogue through its people: every film and series its directors and actors worked on (Wikidata, CC0).
 
 Usage: python scripts/expand_titles.py
-Needs data/wikidata.parquet. Writes data/titles_expanded.parquet and data/people_expanded.parquet.
+Needs data/wikidata.parquet; data/starring.parquet (infobox cast: wikidata_id, qid) adds seed people if present.
+Writes data/titles_expanded.parquet and data/people_expanded.parquet.
 Every response is cached under data/raw/wikidata/, so an interrupted run resumes.
 """
 import re
@@ -162,7 +163,7 @@ def indian_works() -> set[str]:
     return {r['w'] for r in run(INDIAN_SWEEP.values(), sweep_query, 1, 'Indian-language sweep')}
 
 
-def expand(catalogue_qids, target=TARGET, checkpoint=lambda facts, hop: None):
+def expand(catalogue_qids, target=TARGET, checkpoint=lambda facts, hop: None, infobox=frozenset(), added=None):
     """-> (facts, {work qid: hop}). Hop 1 uses everyone in the catalogue; later hops only frequent collaborators."""
     hop = dict.fromkeys(catalogue_qids, 0)
     facts = dict(fetch_facts(catalogue_qids))
@@ -181,6 +182,16 @@ def expand(catalogue_qids, target=TARGET, checkpoint=lambda facts, hop: None):
         hop.update(dict.fromkeys(newest, depth))
         facts.update(fetch_facts(newest))
         checkpoint(facts, hop)
+        if depth == 1 and (extra := set(infobox) - seen):  # "hop 1b": people only Wikipedia lists for a catalogue film
+            seen |= extra
+            late = {r['w'] for r in run(extra, works_query, 100, 'hop 1b works')} - set(hop)
+            print(f'hop 1b: {len(extra)} new people, {len(late)} new works, {len(hop) + len(late)} total', flush=True)
+            hop.update(dict.fromkeys(late, 1))
+            facts.update(fetch_facts(late))
+            newest |= late
+            if added is not None:
+                added |= late
+            checkpoint(facts, hop)
     newest = indian_works() - set(hop)
     print(f'Indian-language sweep: {len(newest)} new works, {len(hop) + len(newest)} total', flush=True)
     if newest:
@@ -220,10 +231,11 @@ def catalogue_map(matches: pd.DataFrame, cat: pd.DataFrame) -> dict:
             for q, g in joined.groupby('wikidata_id')}
 
 
-def build_rows(facts, hop, catalogue, names, codes, native_titles):
+def build_rows(facts, hop, catalogue, names, codes, native_titles, infobox=frozenset()):
     """-> (titles, people). `native_titles` covers works without an en/mul label."""
     works_of = Counter(p for w in hop for p in people_of(facts, [w]))
-    people = defaultdict(lambda: {'roles': set(), 'works': 0, 'industries': set()})
+    people = defaultdict(lambda: {'roles': set(), 'works': 0, 'industries': set(), 'hop': 99})
+    seeds = people_of(facts, [q for q, h in hop.items() if h == 0])
     rows = []
     for q in sorted(hop, key=lambda x: int(x[1:])):
         f = facts.get(q, {})
@@ -254,6 +266,7 @@ def build_rows(facts, hop, catalogue, names, codes, native_titles):
                 people[p]['roles'].add(role)
         for p in {*credited['director'], *credited['actor']}:
             people[p]['works'] += 1
+            people[p]['hop'] = min(people[p]['hop'], hop[q])
             people[p]['industries'] |= {field} - {''}
         rows.append({
             'wikidata_id': q, 'title': title, 'original_title': original,
@@ -267,8 +280,10 @@ def build_rows(facts, hop, catalogue, names, codes, native_titles):
             'in_catalogue': cid is not None, 'catalogue_id': cid, 'platforms': platforms, 'source_hop': hop[q]})
     titles = pd.DataFrame(rows, columns=TITLE_COLUMNS).astype({'year': 'Int64', 'duration_min': 'float'})
     persons = pd.DataFrame([{'qid': p, 'name': names[p], 'roles': sorted(v['roles']), 'works': v['works'],
-                             'industries': sorted(v['industries'])} for p, v in people.items()],
-                           columns=['qid', 'name', 'roles', 'works', 'industries'])
+                             'industries': sorted(v['industries']), 'source_hop': v['hop'],
+                             'cast_source': ('both' if p in seeds else 'wikipedia_infobox') if p in infobox
+                             else 'wikidata'} for p, v in people.items()],
+                           columns=['qid', 'name', 'roles', 'works', 'industries', 'source_hop', 'cast_source'])
     return titles, persons.sort_values(['works', 'qid'], ascending=[False, True]).reset_index(drop=True)
 
 
@@ -281,7 +296,7 @@ def report(titles: pd.DataFrame, people: pd.DataFrame):
     print((filled.mean() * 100).round(1).to_string())
 
 
-def save(data: Path, facts, hop, catalogue):
+def save(data: Path, facts, hop, catalogue, infobox=frozenset()):
     """Label everything and write both parquet files; called after each hop, so readers get a partial file early."""
     referenced = {v for f in facts.values() for p in ('P136', 'P495', 'P364', 'P407', 'P57', 'P161') for v in f.get(p, ())}
     names, codes = names_for(referenced)
@@ -290,7 +305,7 @@ def save(data: Path, facts, hop, catalogue):
         natives[r['i']].add((r['l'], r['v']))
     native_titles = {q: _pick(v, sorted(codes[x] for x in facts[q].get('P364', ()) if x in codes))
                      for q, v in natives.items()}
-    titles, people = build_rows(facts, hop, catalogue, names, codes, native_titles)
+    titles, people = build_rows(facts, hop, catalogue, names, codes, native_titles, infobox)
     for df, name in ((titles, 'titles_expanded'), (people, 'people_expanded')):
         tmp = data / f'{name}.tmp'
         df.to_parquet(tmp, index=False)
@@ -304,8 +319,15 @@ def main(data=ROOT / 'data'):
     start = time.monotonic()
     wikidata._throttle = _half_rate
     catalogue = catalogue_map(pd.read_parquet(data / 'wikidata.parquet'), load_catalog())
-    saved = []
-    expand(set(catalogue), checkpoint=lambda facts, hop: saved.append(save(data, facts, hop, catalogue)))
+    saved, added, infobox = [], set(), frozenset()
+    if (data / 'starring.parquet').exists():
+        starring = pd.read_parquet(data / 'starring.parquet', columns=['wikidata_id', 'qid']).dropna()
+        infobox = frozenset(q for q in starring.qid[starring.wikidata_id.isin(catalogue)] if QID.fullmatch(q))
+    expand(set(catalogue), checkpoint=lambda facts, hop: saved.append(save(data, facts, hop, catalogue, infobox)),
+           infobox=infobox, added=added)
+    if infobox:
+        print('hop 1b works by industry:')
+        print(saved[-1][0].query('wikidata_id in @added').industry.value_counts().to_string())
     print(f'catalogue items: {len(catalogue)}')
     report(*saved[-1])
     print(f'runtime: {(time.monotonic() - start) / 60:.1f} min')
