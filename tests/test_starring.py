@@ -1,5 +1,6 @@
 """Infobox cast -> Wikidata people, with the query service replaced."""
 import pandas as pd
+import pytest
 
 from scripts import build_starring
 
@@ -47,3 +48,22 @@ def test_people_credits_add_the_infobox_cast(monkeypatch, tmp_path):
     monkeypatch.setattr(people, '_credit_rows', down)
     assert [c['name'] for c in people.credits('theri-2016')] == ['Vijay', 'Amy Jackson', 'Samantha']  # 'Samantha' is not a billed name, so after them
     people._starring.cache_clear()
+
+
+def test_native_pages_resolve_on_their_own_wikipedia_after_english(monkeypatch):
+    asked, real = [], build_starring.people_for
+
+    def people_for(titles, lang='en'):
+        titles = list(titles)
+        asked.append((lang, titles))
+        return {'en': {'Vijay (actor)': ('Q7', 'Vijay')},
+                'ta': {'விஜய்': ('Q7', 'Vijay'), 'சமந்தா': ('Q3', 'Samantha')}}[lang]
+
+    monkeypatch.setattr(build_starring, 'people_for', people_for)
+    pages = pd.DataFrame({'id': ['theri-2016', 'theri-2016'], 'lang': ['ta', 'en'],
+                          'starring_links': [['விஜய்', 'சமந்தா'], ['Vijay (actor)']]})
+    out = build_starring.build(pages)
+    assert out[['qid', 'order']].values.tolist() == [['Q7', 0], ['Q3', 1]]  # English first, Vijay not twice
+    assert sorted(lang for lang, _ in asked) == ['en', 'ta']
+    with pytest.raises(ValueError):
+        real(['x'], 'en.example.org/ x')  # the code goes into the query, so only real language codes pass
