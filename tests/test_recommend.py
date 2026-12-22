@@ -76,11 +76,18 @@ def test_profile_scores(rec, seed):
 
 
 def test_fast(rec, seed):
-    rec.similar(seed)
+    rec.similar(seed, quality_w=0.3)    # first call reads the ratings file
     for strategy in STRATEGIES:
         start = time.perf_counter()
-        rec.similar(seed, platforms=['Netflix'], strategy=strategy)
+        rec.similar(seed, platforms=['Netflix'], quality_w=0.3, strategy=strategy)
         assert time.perf_counter() - start < 0.2
+
+
+def test_load_refuses_stale_index(tmp_path):
+    from mini_imdb.recommend.similar import Recommender
+    (tmp_path / 'ids.json').write_text(json.dumps(load_catalog().id.tolist()[::-1]))
+    with pytest.raises(RuntimeError, match='out of date'):
+        Recommender.load(tmp_path)
 
 
 def test_index_ids_match_catalogue():

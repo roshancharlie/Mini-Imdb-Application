@@ -4,6 +4,7 @@ Vectors come from scripts/build_index.py; the weights below from eval/eval_recom
 """
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -126,10 +127,15 @@ class Recommender:
         return text[0].upper() + text[1:]
 
 
+@lru_cache(maxsize=1)
+def _load_quality():
+    from mini_imdb.recommend.quality import quality_scores
+    return quality_scores()
+
+
 def _quality():
     """Acclaim scores belong to another module and need data/ratings.parquet; without them quality_w does nothing."""
     try:
-        from mini_imdb.recommend.quality import quality_scores
-        return quality_scores()
+        return _load_quality()
     except (ImportError, FileNotFoundError):
         return None
