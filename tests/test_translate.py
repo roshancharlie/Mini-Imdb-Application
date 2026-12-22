@@ -76,3 +76,12 @@ def test_warning_text_is_never_a_translation(monkeypatch):
     monkeypatch.setattr(package.Translator, 'translate', lambda self, text: 'MYMEMORY WARNING: quota used up')
     assert translate.to_english(['uno'], ['es']) == ['uno']
     assert translate.load_cache().empty
+
+
+def test_accented_text_under_the_byte_limit_is_one_request(monkeypatch):
+    package = pytest.importorskip('translate')
+    sent = []
+    monkeypatch.setattr(package.Translator, 'translate', lambda self, text: sent.append(text) or 'ok')
+    text = 'canción ' * 40
+    translate.to_english([text], ['es'])
+    assert sent == [text]

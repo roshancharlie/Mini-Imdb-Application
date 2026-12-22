@@ -69,8 +69,10 @@ def _translate(text: str, src: str) -> str:
     provider.base_url = 'https://api.mymemory.translated.net/get'
     provider.headers = {}  # requests' generic User-Agent
     provider.session = _session()
+    # split only past the 500-byte limit: a mid-sentence cut garbles the translation
     width = 500 // max(len(c.encode()) for c in text)
-    parts = [translator.translate(p) for p in textwrap.wrap(text, width)]
+    chunks = [text] if len(text.encode()) <= 500 else textwrap.wrap(text, width)
+    parts = [translator.translate(p) for p in chunks]
     if any(p.startswith('MYMEMORY WARNING') for p in parts):
         raise QuotaExceeded(parts[0])
     return html.unescape(' '.join(p.strip() for p in parts)).strip()

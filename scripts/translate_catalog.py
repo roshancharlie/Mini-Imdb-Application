@@ -16,19 +16,19 @@ from mini_imdb.data.catalog import ROOT, load_catalog
 OUT = ROOT / 'data' / 'catalog_en.parquet'
 # Picked by hand from the titles with non-ASCII letters: only those where a literal translation helps a reader.
 # Personal names, brands, obvious cognates ('Héroes') and titles with an English half are left out,
-# as are five where MyMemory answered badly (اشتباك, الف مبروك, 마녀사냥, La Última Fiesta, Kaçak).
+# as are titles MyMemory answered badly (e.g. 'Kaçak' came back as 'Leakage').
 TITLES = {lang: titles.split('; ') for lang, titles in {
     'es': '7 años; Como caído del cielo; Cómo Sobrevivir Soltero; Diablo Guardián; Dueños del paraíso; '
-          'El final del paraíso; El límite infinito; El patrón, radiografía de un crimen; El señor de los Cielos; '
+          'El final del paraíso; El límite infinito; '
           'El último testigo; Enemigo íntimo; La mansión de los horrores; '
           'Lo más sencillo es complicarlo todo; Lo que la vida me robó; Los Niños Héroes de Chapultepec; '
           'Los sonámbulos; Luis, el sabio del éxito; Mar de Plástico; Ni de coña; Pablo Escobar, el patrón del mal; '
-          'Pasión Que Redime; Pasión de Gavilanes; Pequeñas Victorias; Perú: Tesoro escondido; Quién te cantará; '
-          'Qué pena tu serie; Señora Acero; Si saben cómo me pongo ¿pá qué me invitan?; Sin Senos sí Hay Paraíso; '
+          'Pasión Que Redime; Pasión de Gavilanes; Pequeñas Victorias; Quién te cantará; '
+          'Qué pena tu serie; Señora Acero; Si saben cómo me pongo ¿pá qué me invitan?; '
           'Sin senos no hay paraíso',
     'tr': 'Ali Baba ve 7 Cüceler; Aşk Tesadüfleri Sever; Babam ve Oğlum; Babamın Ceketi; Dügün Dernek 2: Sünnet; '
-          'Düğün Dernek; Ekşi Elmalar; Görümce; Hadi İnşallah; Hayat Öpücügü; Hükümet Kadin; Hükümet Kadin 2; '
-          'Kaçak; Küçük Esnaf; Pek Yakında; Romantik Komedi 2: Bekarlığa Veda; Çarsi Pazar; '
+          'Düğün Dernek; Ekşi Elmalar; Görümce; Hadi İnşallah; Hayat Öpücügü; '
+          'Küçük Esnaf; Pek Yakında; Romantik Komedi 2: Bekarlığa Veda; Çarsi Pazar; '
           'Çok Filim Hareketler Bunlar; İstanbul Kırmızısı; Şubat',
     'pt': 'O Silêncio do Céu; Operações Especiais',
     'fr': 'Cézanne et moi; Elles étaient en guerre (1914-1918); Elles étaient en guerre 1939-1945',
