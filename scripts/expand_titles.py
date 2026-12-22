@@ -21,10 +21,11 @@ from mini_imdb.data.wikidata import FILM_TYPES, SHOW_TYPES, sparql  # noqa: E402
 
 try:
     from mini_imdb.data.people import industry
-except ImportError:  # same rules as people.py on feature/people-data, for branches without it
+except ImportError:  # copy of people.py at 26e85d5 (feature/people-data), for branches without it
     INDIAN = {'Hindi': 'Bollywood (Hindi)', 'Tamil': 'Tamil (Kollywood)', 'Telugu': 'Telugu (Tollywood)',
               'Malayalam': 'Malayalam (Mollywood)', 'Kannada': 'Kannada (Sandalwood)', 'Marathi': 'Marathi cinema',
-              'Bengali': 'Bengali cinema', 'Punjabi': 'Punjabi cinema'}
+              'Bengali': 'Bengali cinema', 'Bangla': 'Bengali cinema',
+              'Punjabi': 'Punjabi cinema'}
     US = {'United States', 'United States of America'}
 
     def industry(languages: list[str], countries: list[str]) -> str:
@@ -244,7 +245,7 @@ def build_rows(facts, hop, catalogue, names, codes, native_titles):
         minutes = [float(s) / 60 for s in f.get('seconds', ()) if float(s) > 0]
         languages = sorted(set(labelled('P364')) | set(labelled('P407')))
         countries = labelled('P495')
-        field = industry(languages, countries)
+        field = industry(['English' if x.endswith(' English') else x for x in languages], countries)
         wikis = dict(sorted(f.get('wiki', ())))
         credited = {role: sorted((p for p in f.get(prop, ()) if p in names), key=lambda p: (-works_of[p], int(p[1:])))
                     for prop, role in (('P57', 'director'), ('P161', 'actor'))}
