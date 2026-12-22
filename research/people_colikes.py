@@ -45,7 +45,7 @@ who = [set() if pd.isna(c) is True else c | d for c, d in
 known = (industry != 'Unknown') & (likes >= 50)
 films_of = {}
 for i in np.flatnonzero(known):
-    for p in who[i]:
+    for p in sorted(who[i]):
         films_of.setdefault(p, []).append(i)
 pairs = {}                                       # (a, b) -> one shared person
 for p, films in films_of.items():
@@ -107,7 +107,12 @@ summarise('same industry (reference)', sample(same))
 summarise('cross industry, all', sample(cross))
 directors = [set() if not isinstance(x, set) else x for x in t.director_ids]
 summarise('cross industry, shared person is the director of both',
-          [x for x in cross if x[1] in directors[x[0][0]] & directors[x[0][1]]])
+          [((a, b), min(directors[a] & directors[b])) for (a, b), _ in cross if directors[a] & directors[b]])
+summarise('cross industry, exactly one person shared', sample([x for x in cross if len(who[x[0][0]] & who[x[0][1]]) == 1]))
+named = [x for x in cross if not any(industry[i].startswith('Other') for i in x[0])]
+summarise('cross industry, named industries only', sample(named))
+summarise('named industries only, exactly one person shared',
+          sample([x for x in named if len(who[x[0][0]] & who[x[0][1]]) == 1]))
 by = {}
 for x in cross:
     by.setdefault((industry[x[0][0]], industry[x[0][1]]), []).append(x)
