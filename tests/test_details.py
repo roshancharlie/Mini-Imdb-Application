@@ -50,27 +50,28 @@ def test_offline_first(world):
     assert got['facts']['rt_score'] == 90 and got['facts']['original_language'] == ['Hindi']
 
 
-def test_english_then_native_then_tvmaze_then_wikidata(world):
+def test_english_then_tvmaze_then_native_then_wikidata(world):
     calls, answers, _ = world
     answers['en'] = page()
     assert d.details('t')['plot_language'] == 'en' and calls == ['en']
 
     d._cache.clear(), calls.clear()
     answers['en'], answers['hi'] = page(plot=False, hi='टी'), page('hi')
-    assert d.details('t')['plot_language'] == 'hi' and calls == ['en', 'hi']
-
-    d._cache.clear(), calls.clear()
-    answers['hi'] = None
     answers['tvmaze'] = {'name': 'T', 'url': 'https://www.tvmaze.com/shows/1', 'summary': f'<p><b>T</b> &amp; {PLOT}</p>'}
     got = d.details('t')
     assert got['plot'] == f'T & {PLOT}' and got['plot_source']['licence'] == 'CC BY-SA 4.0'
-    assert 'tvmaze.com' in got['sources'][0] and calls == ['en', 'hi', 'tvmaze']
+    assert 'tvmaze.com' in got['sources'][0] and calls == ['en', 'tvmaze']
 
     d._cache.clear(), calls.clear()
     answers['tvmaze'] = None
+    assert d.details('t')['plot_language'] == 'hi' and calls == ['en', 'tvmaze', 'hi']
+
+    d._cache.clear(), calls.clear()
+    answers['hi'] = None
     got = d.details('t')
     assert got['plot'] is None and got['facts']['description'] == '2000 television series'
-    assert calls == ['en', 'hi', 'tvmaze', 'descriptions'] and got['sources'] == ['Facts: Wikidata, https://www.wikidata.org/wiki/Q1 (CC0)']
+    assert calls == ['en', 'tvmaze', 'hi', 'descriptions']
+    assert got['sources'] == ['Facts: Wikidata, https://www.wikidata.org/wiki/Q1 (CC0)']
 
 
 def test_failures_are_not_cached(world):

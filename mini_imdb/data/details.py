@@ -1,7 +1,8 @@
 """Plot and short facts for one title, from open sources in order of preference.
 
-data/wiki_pages.parquet (offline) -> English Wikipedia -> original-language Wikipedia -> TVmaze (shows) ->
-Wikidata's one-line description. Wikipedia and TVmaze text is CC BY-SA: show `sources` next to it.
+data/wiki_pages.parquet (offline) -> English Wikipedia -> TVmaze (shows) -> original-language Wikipedia ->
+Wikidata's one-line description. TVmaze comes before the original language because it is in English and, on a
+99-show sample, filled 21 of 39 shows with no English plot against the original language's 4 (all 4 among the 21). Wikipedia and TVmaze text is CC BY-SA: show `sources` next to it.
 """
 import html
 import re
@@ -99,16 +100,6 @@ def _live(title: dict, data: dict, rows: list, left) -> tuple[dict | None, str |
         except _ERRORS:
             failed = True
 
-    if lang and lang not in have:
-        try:
-            name = page.langlinks.get(lang) if page else None
-            if not name and qid:
-                name = wiki.sitelinks(wiki.entities([qid], timeout=left(4), tries=2).get(qid, {})).get(lang)
-            if name and (found := _from_page(wiki.page(name, lang, timeout=left(8)))):
-                return found, None, failed
-        except _ERRORS:
-            failed = True
-
     imdb = _value(data.get('imdb_id'))
     if title.get('type') == 'TV Show' and imdb:
         try:
@@ -118,6 +109,16 @@ def _live(title: dict, data: dict, rows: list, left) -> tuple[dict | None, str |
                 return found, None, failed
         except requests.HTTPError as e:
             failed |= e.response is None or e.response.status_code != 404  # 404: TVmaze does not know the show
+        except _ERRORS:
+            failed = True
+
+    if lang and lang not in have:
+        try:
+            name = page.langlinks.get(lang) if page else None
+            if not name and qid:
+                name = wiki.sitelinks(wiki.entities([qid], timeout=left(4), tries=2).get(qid, {})).get(lang)
+            if name and (found := _from_page(wiki.page(name, lang, timeout=left(8)))):
+                return found, None, failed
         except _ERRORS:
             failed = True
 
