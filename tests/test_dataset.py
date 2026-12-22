@@ -88,7 +88,7 @@ def test_schema_and_ids():
     assert not {'imdb_rating', 'num_votes'} & set(df.columns)
     assert df.id.is_unique and df.id.isin(load_catalog().id).all()
     assert not df.platforms.map(lambda p: 'Disney+' in p).any()
-    has_text = df.summary.notna() | df.plot.notna()
+    has_text = df.summary.notna() | df['plot'].notna()
     assert df.loc[has_text, ['wikipedia_url', 'wikipedia_revid']].notna().all().all()
 
 
