@@ -173,18 +173,21 @@ def regions(cat, wikidata):
     return out
 
 
+def lang_vectors(emb, region):
+    """The text embedding plus a weighted language/country one-hot, renormalised."""
+    groups = {g: c for c, g in enumerate(sorted({g for g in region if g}))}
+    hot = np.zeros((len(region), len(groups)), np.float32)
+    for i, g in enumerate(region):
+        if g:
+            hot[i, groups[g]] = LANG_W
+    return normalize(np.hstack([emb, hot]))
+
+
 def space(R, region, kind):
     """similarity(rows) -> (all titles, rows) for one of 'bge', 'lang', 'hybrid'."""
     if kind == 'hybrid':
         return R.content
-    X = R.emb
-    if kind == 'lang':
-        groups = {g: c for c, g in enumerate(sorted({g for g in region if g}))}
-        hot = np.zeros((len(region), len(groups)), np.float32)
-        for i, g in enumerate(region):
-            if g:
-                hot[i, groups[g]] = LANG_W
-        X = normalize(np.hstack([X, hot]))
+    X = lang_vectors(R.emb, region) if kind == 'lang' else R.emb
     return lambda rows: X @ X[rows].T
 
 
