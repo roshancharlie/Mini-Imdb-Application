@@ -110,3 +110,55 @@ Only films matched without people agreeing (title+year): the unbiased sample
 | (none) | 7757 | 45% |
 
 Reading: Indian and especially South Indian films have far thinner Wikidata cast than Hollywood (Tamil: median 1 cast statement, 40% of billed top-3; Hollywood 9 and 77%). A Wikidata-only filmography will silently miss films. Union it with the catalogue's own cast and director names. Films matched with people agreeing are selected for having cast data, which is why the second table is much lower.
+
+## Cross-industry bridges (`people_bridges.py`)
+
+Descriptive counts over catalogue movies, documentaries excluded, cast and directors by Wikidata person id.
+
+8292 films, 36419 people; 260 have >= 2 films in each of >= 2 industries.
+
+| industry pair | bridge people |
+|---|---|
+| Hollywood - British | 219 |
+| Tamil - Telugu | 11 |
+| Bollywood - Tamil | 10 |
+| Bollywood - Telugu | 9 |
+| Hollywood - Korean | 4 |
+| Bollywood - Hollywood | 3 |
+| Tamil - Malayalam | 3 |
+| Bollywood - British | 2 |
+| Tamil - Kannada | 1 |
+| Bollywood - Malayalam | 1 |
+| British - Korean | 1 |
+
+| top bridges | films by industry |
+|---|---|
+| Nassar | Tamil 10, Telugu 7 |
+| Michael Caine | Hollywood 8, British 6 |
+| Prakash Raj | Bollywood 4, Tamil 6, Telugu 8, Kannada 1 |
+| Colin Firth | Hollywood 7, British 6 |
+| Christopher Lee | Hollywood 13, British 6 |
+| John Hurt | Hollywood 10, British 6, Korean 1 |
+| William Hope | Hollywood 5, British 6 |
+| Tom Wilkinson | Hollywood 6, British 5 |
+| Timothy Spall | Hollywood 5, British 6 |
+| Richard E. Grant | Hollywood 7, British 5 |
+| Anupam Kher | Bollywood 36, Hollywood 5 |
+| R. Madhavan | Bollywood 6, Tamil 5, Telugu 1 |
+| Prabhu Deva | Bollywood 4, Tamil 4 |
+| Pip Torrens | Hollywood 7, British 4 |
+| Ewan McGregor | Hollywood 16, British 4 |
+| Emma Thompson | Hollywood 9, British 4 |
+| Jim Broadbent | Hollywood 13, British 4 |
+| Michael Gambon | Hollywood 10, British 4 |
+| Bill Nighy | Hollywood 7, British 4 |
+| Robert Carlyle | Hollywood 5, British 4 |
+| Kristin Scott Thomas | Hollywood 4, British 4 |
+| Stellan Skarsgård | Hollywood 11, British 4 |
+| Sam Neill | Hollywood 7, British 4 |
+| Emily Watson | Hollywood 6, British 4 |
+| John Cleese | Hollywood 14, British 4, Korean 1 |
+
+Of the 50 highest sampled-betweenness people, 8 are also 2-industry bridges by the count rule. Top 15 by betweenness: Anupam Kher, Ben Kingsley, Shabana Azmi, Priyanka Chopra, Ben Foster, Om Puri, James Cosmo, Amitabh Bachchan, Christopher Lee, Samuel L. Jackson, Alfred Molina, Helen Mirren, Frank Welker, Christine Hakim, Alan Tudyk.
+
+Reading: apart from Hollywood - British, the catalogue has only a few dozen true bridges. The names are real people with real cross-industry careers. Sampled betweenness picks a partly different set (it favours very prolific people inside one industry), so use the count rule, which is simpler to explain. Some people have no English Wikidata label, which a name query restricted to en/mul silently drops.
