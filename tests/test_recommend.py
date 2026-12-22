@@ -2,6 +2,7 @@ import json
 import time
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from mini_imdb.data.catalog import ROOT, load_catalog
@@ -95,3 +96,11 @@ def test_index_ids_match_catalogue():
     if not path.exists():
         pytest.skip('no data/index: run python scripts/build_index.py')
     assert json.loads(path.read_text()) == list(load_catalog().id)
+
+
+def test_plots_are_english_only_and_optional(tmp_path):
+    from scripts import build_index
+    pd.DataFrame({'id': ['a', 'a', 'b', 'c'], 'lang': ['en', 'en', 'ta', 'en'],
+                  'plot_text': ['First plot.', 'Duplicate.', 'Tamil plot.', '']}).to_parquet(tmp_path / 'p.parquet')
+    assert build_index.plots(tmp_path / 'p.parquet') == {'a': 'First plot.'}
+    assert build_index.plots(tmp_path / 'missing.parquet') == {}

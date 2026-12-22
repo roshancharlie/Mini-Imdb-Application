@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from scipy.sparse import csr_matrix, save_npz
 from sklearn.feature_extraction.text import CountVectorizer
 
@@ -19,6 +20,7 @@ MODEL = 'BAAI/bge-small-en-v1.5'
 WEIGHTS = {'description': 1, 'genres': 1, 'type': 1, 'year': 0, 'age_rating': 1, 'country': 1, 'cast': 2,
            'directors': 3, 'title': 0}
 CAST_TOP = 3
+PAGES = ROOT / 'data' / 'wiki_pages.parquet'  # from the Wikipedia scraper (CC BY-SA); optional
 
 
 def _names(names, top=None) -> str:
@@ -45,10 +47,22 @@ def count_matrix(cat, weights=WEIGHTS, cast_top=CAST_TOP) -> csr_matrix:
     return sum(weights[f] * vec.transform(v) for f, v in text.items()).tocsr().astype(np.float32)
 
 
-def embed(cat, with_title=True) -> np.ndarray:
+def plots(pages=PAGES) -> dict[str, str]:
+    """catalogue id -> English Wikipedia plot; {} without the pages file."""
+    try:
+        p = pd.read_parquet(pages, columns=['id', 'lang', 'plot_text'])
+    except (OSError, ValueError):
+        return {}
+    p = p[(p.lang == 'en') & (p.plot_text.str.len() > 0)].drop_duplicates('id')
+    return dict(zip(p.id, p.plot_text))
+
+
+def embed(cat, with_title=True, plot=None) -> np.ndarray:
+    """The plot is appended to the description (+0.034 held-out nDCG@10, research/results_niches.md)."""
     from sentence_transformers import SentenceTransformer
-    texts = [f"{t}. " * with_title + f"{', '.join(g)}. {d}"
-             for t, g, d in zip(cat.title, cat.genres_raw, cat.description)]
+    plot = plot or {}
+    texts = [(f"{t}. " * with_title + f"{', '.join(g)}. {d} {plot.get(i, '')}").strip()
+             for i, t, g, d in zip(cat.id, cat.title, cat.genres_raw, cat.description)]
     model = SentenceTransformer(MODEL, device='cpu')
     return model.encode(texts, batch_size=64, normalize_embeddings=True, show_progress_bar=True)
 
@@ -57,7 +71,9 @@ def main(out: Path = ROOT / 'data' / 'index'):
     cat = load_catalog()
     out.mkdir(parents=True, exist_ok=True)
     save_npz(out / 'counts.npz', count_matrix(cat))
-    np.save(out / 'bge.npy', embed(cat).astype(np.float16))
+    found = plots()
+    print(f'{sum(i in found for i in cat.id)} of {len(cat)} titles have an English Wikipedia plot')
+    np.save(out / 'bge.npy', embed(cat, plot=found).astype(np.float16))
     (out / 'ids.json').write_text(json.dumps(cat.id.tolist()))
     print(f'indexed {len(cat)} titles into {out}')
 
