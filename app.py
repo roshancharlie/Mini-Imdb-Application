@@ -1,189 +1,258 @@
-import streamlit as st
-from text_classifer import preprocess_text,analyze_sentiment
-from fetch import get_movie_details,get_poster
-from scrapper import scrape_movie_reviews
-from data import load_content_similarity,load_knn_model,load_movie_data
+"""Mini IMDb: search, 'you may also like', critically acclaimed, best watches, weekend playlist, review analysis."""
+from functools import lru_cache
+
+import gradio as gr
+import pandas as pd
+
+from mini_imdb.data.catalog import load_catalog
+
+PLATFORMS = ['Netflix', 'Prime Video', 'Disney+']
+TYPES = ['All', 'Movie', 'TV Show']
+MOODS = ['any', 'light', 'tense', 'dark', 'uplifting']
+MISSING = '⚠️ {what} is not built yet. Run `{cmd}` (see README).'
 
 
-movie = load_movie_data()
-content_similarity = load_content_similarity()
-knn = load_knn_model()
+@lru_cache(maxsize=1)
+def catalog() -> pd.DataFrame:
+    return load_catalog().set_index('id', drop=False)
 
 
-
-def recommend_movies(movie_title, num_recommendations=5):
-    # Find the index of the movie title
-    movie_index = movie[movie['title'] == movie_title].index[0]
-
-    # Get the indices of similar movies based on content similarity
-    _, indices = knn.kneighbors([content_similarity[movie_index]], n_neighbors=num_recommendations+1)
-
-    # Exclude the movie itself from recommendations
-    indices = indices.squeeze()[1:]
-
-    # Return the recommended movie titles
-    recommended_movies = movie.iloc[indices]['title']
-    return recommended_movies
+@lru_cache(maxsize=1)
+def search_index():
+    from mini_imdb.search.autocomplete import TitleIndex
+    return TitleIndex()
 
 
+@lru_cache(maxsize=1)
+def recommender():
+    from mini_imdb.recommend.similar import Recommender
+    return Recommender.load()
 
-# Main function to run the Streamlit app
 
-def main():
-    # Set custom CSS styles for IMDb-inspired design
-    st.markdown(
-        """
-        <style>
-        .title {
-            font-size: 36px;
-            font-weight: bold;
-            color: #003580;
-            text-align: center;
-        }
+@lru_cache(maxsize=1)
+def ratings() -> pd.DataFrame:
+    try:
+        from mini_imdb.data.ratings import load_ratings
+        return load_ratings().set_index('id')
+    except (ImportError, FileNotFoundError):
+        return pd.DataFrame(columns=['imdb_rating', 'num_votes'])
 
-        .subheader {
-            font-size: 24px;
-            font-weight: bold;
-            color: #333333;
-            margin-top: 20px;
-        }
 
-        .imdb-header {
-            font-size: 24px;
-            font-weight: bold;
-            color: #003580;
-            margin-top: 30px;
-        }
+def types_arg(t):
+    return None if t == 'All' else [t]
 
-        .poster {
-            display: block;
-            margin: 20px auto;
-            max-width: 200px;  /* Adjust the max-width value as desired */
-        }
 
-        .review-author {
-            font-size: 18px;
-            font-weight: bold;
-            margin-top: 20px;
-        }
+def label(i: str) -> str:
+    r = catalog().loc[i]
+    return f"{r.title} ({r.year})"
 
-        .review-info {
-            font-size: 14px;
-            color: #666666;
-            margin-bottom: 10px;
-        }
 
-        .review-sentiment {
-            font-size: 16px;
-            font-weight: bold;
-            margin-top: 10px;
-        }
+def rating_text(i: str) -> str:
+    if i in ratings().index:
+        r = ratings().loc[i]
+        return f"⭐ {r.imdb_rating:.1f} ({int(r.num_votes):,} votes)"
+    return ''
 
-        .positive {
-            color: #008000;
-        }
 
-        .negative {
-            color: #FF0000;
-        }
+def suggest(data: gr.KeyUpData, type_filter='All'):
+    """Autocomplete: refresh the dropdown's choices on every keystroke."""
+    hits = search_index().suggest(data.input_value, limit=10, types=types_arg(type_filter))
+    return gr.Dropdown(choices=[(lab, i) for i, lab in hits])
 
-        .objective {
-            color: #333333;
-        }
 
-        .subjective {
-            color: #666666;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True
-    )
+def suggest_multi(data: gr.KeyUpData, current):
+    hits = search_index().suggest(data.input_value, limit=10)
+    keep = [(label(i), i) for i in (current or [])]
+    return gr.Dropdown(choices=keep + [(lab, i) for i, lab in hits if i not in (current or [])])
 
-    st.markdown("<h1 class='title'>Miniature IMDB Application</h1>", unsafe_allow_html=True)
 
-    # Sidebar - Movie Title Slider
-    movie_title = st.sidebar.selectbox("Select a Movie", options=movie['title'])
+def card_list(rows) -> str:
+    """rows: (id, score, reason). Markdown list with where-to-watch and rating."""
+    if not rows:
+        return '_Nothing matched these filters._'
+    out = []
+    for n, (i, _, reason) in enumerate(rows, 1):
+        r = catalog().loc[i]
+        out.append(f"**{n}. {r.title}** ({r.year}) · {r.type} · {', '.join(r.platforms)} {rating_text(i)}  \n"
+                   f"<small>{', '.join(r.genres)} — {reason}</small>")
+    return '\n\n'.join(out)
 
-    # Sidebar - Search Button
-    search_button = st.sidebar.button("Search")
 
-    if search_button:
-        movie_details = get_movie_details(movie_title)
+def show_title(i, diversity, type_filter, platforms):
+    if not i:
+        return '', None, ''
+    from mini_imdb.data import tmdb
+    r = catalog().loc[i]
+    details = (f"## {r.title} ({r.year})\n{r.type} · {', '.join(r.genres)} · {r.age_rating} "
+               f"{'· %d min' % r.duration_min if pd.notna(r.duration_min) else ''} {rating_text(i)}\n\n"
+               f"**Where to watch:** {', '.join(r.platforms)}\n\n{r.description}\n\n"
+               f"**Director:** {', '.join(r.directors) or '—'}  \n**Cast:** {', '.join(r.cast[:8]) or '—'}")
+    try:
+        recs = recommender().similar(i, k=10, types=types_arg(type_filter), platforms=platforms or None,
+                                     diversity=diversity, quality_w=0.2)
+        recs_md = card_list(recs)
+    except (ImportError, FileNotFoundError):
+        recs_md = MISSING.format(what='The recommender index', cmd='python scripts/build_index.py')
+    return details, tmdb.poster_url(r.title, int(r.year)), recs_md
 
-        if movie_details:
-            title, movie_url, cast, poster_url, plot, year, country, genres = movie_details
 
-            # Display movie information
-            st.markdown(f"<a href='{movie_url}' target='_blank'><h1 class='title'>{title}</h1></a>", unsafe_allow_html=True)
-            
-            # Poster
-            st.image(poster_url, caption=title, use_column_width=True, output_format="JPEG")
+def title_reviews(i) -> list[str]:
+    """Offline IMDb reviews (Stanford review set) first, then TMDB if a key is set."""
+    if not i:
+        return []
+    from mini_imdb.data import tmdb
+    from mini_imdb.reviews.store import reviews_for
+    imdb_id = ratings()['imdb_id'].get(i) if 'imdb_id' in ratings() else None
+    found = reviews_for(imdb_id) if isinstance(imdb_id, str) else []
+    r = catalog().loc[i]
+    return found or tmdb.reviews(r.title, int(r.year), n=20)
 
-            # Plot
-            with st.expander("Plot", expanded=True):
-                st.markdown(f"<p>{plot}</p>", unsafe_allow_html=True)
 
-            # Year, Country, Genres
-            with st.expander("Details", expanded=True):
-                st.markdown(f"Year: {year}  \nCountry: {country}  \nGenres: {', '.join(genres)}", unsafe_allow_html=True)
+def review_columns(i):
+    """Most convincing positive and critical reviews, side by side."""
+    revs = title_reviews(i)
+    if not revs:
+        none = '_No reviews found for this title (offline set or TMDB)._'
+        return none, ''
+    from mini_imdb.reviews.sentiment import split_reviews
+    pos, neg = split_reviews(revs, n=3)
 
-            # Cast
-            with st.expander("Cast", expanded=True):
-                st.markdown(f"<p>{', '.join(cast)}</p>", unsafe_allow_html=True)
+    def fmt(items, icon):
+        if not items:
+            return f'_No {icon} reviews._'
+        return '\n\n'.join(
+            f"**{d['prob']:.0%} sure**{' · ' + ', '.join(d['aspects']) if d.get('aspects') else ''}  \n"
+            f"<small>{d['text'][:600]}{'…' if len(d['text']) > 600 else ''}</small>" for d in items)
+    return fmt(pos, 'positive'), fmt(neg, 'critical')
 
-            st.header("Recommendation")
-            recommended_movies = recommend_movies(movie_title, num_recommendations=5)
 
-            # Display recommended movies side by side
-            columns = st.columns(len(recommended_movies))
-            for column, recommended_movie in zip(columns, recommended_movies):
-                title, poster_url = get_poster(recommended_movie)
-                with column:
-                    st.markdown(f"<p class='imdb-header'>{recommended_movie}</p>", unsafe_allow_html=True)
-                    if poster_url:
-                        st.image(poster_url, caption=recommended_movie, use_column_width=True, output_format="JPEG")
-                    else:
-                        st.write("Poster URL not available for this movie.")
+def acclaimed_table(type_filter, genre, decade, platform, hidden):
+    try:
+        from mini_imdb.recommend.quality import acclaimed
+    except ImportError:
+        return pd.DataFrame({'note': [MISSING.format(what='Ratings', cmd='python scripts/download_data.py imdb')]})
+    df = acclaimed(k=25, type=None if type_filter == 'All' else type_filter, genre=genre or None,
+                   decade=int(decade[:4]) if decade and decade != 'All' else None,
+                   platform=None if platform == 'All' else platform, hidden_gems=hidden)
+    return df.drop(columns=['id'], errors='ignore')
 
-            st.header("Review Analysis")
-            review_df = scrape_movie_reviews(movie_url)
 
-            if not review_df.empty:
-                for index, row in review_df.iterrows():
-                    st.markdown(f"<p class='review-author'>Author: {row['Author']}</p>", unsafe_allow_html=True)
-                    st.markdown(f"<p class='review-info'>Review Date: {row['Review_Date']}</p>", unsafe_allow_html=True)
-                    st.markdown(f"<p class='review-info'>Rating: {row['Rating']}</p>", unsafe_allow_html=True)
-                    st.markdown(f"<p class='review-info'>Review Title: {row['Review_Title']}</p>", unsafe_allow_html=True)
+def best_watches_md(seeds, hidden, type_filter, platforms):
+    if not seeds:
+        return '_Pick one to three titles you liked._'
+    from mini_imdb.recommend.playlist import best_watches
+    return card_list(best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter),
+                                  platforms=platforms or None))
 
-                    # Preprocess and analyze sentiment of the review text
-                    preprocessed_text = preprocess_text(row['Review'])
-                    sentiment_label, subjective_label = analyze_sentiment(preprocessed_text)
 
-                    # Set color based on sentiment label
-                    if sentiment_label == 'Positive':
-                        color = 'positive'
-                    elif sentiment_label == 'Negative':
-                        color = 'negative'
-                    else:
-                        color = 'objective'
+def playlist_md(seeds, hours, mood, platforms):
+    if not seeds:
+        return '_Pick one to three films you liked._'
+    from mini_imdb.recommend.playlist import weekend_playlist
+    plan = weekend_playlist(seeds, hours=hours, platforms=platforms or None, mood=None if mood == 'any' else mood)
+    if not plan:
+        return '_Nothing fits that time budget with these filters._'
+    total = sum(p['minutes'] for p in plan)
+    lines = [f"### Your weekend: {len(plan)} films, {total // 60} h {total % 60} min"]
+    lines += [f"**{p['slot'].title()}: {p['title']}** · {p['minutes']} min · "
+              f"{', '.join(catalog().loc[p['id']].platforms)}  \n<small>{p['why']}</small>" for p in plan]
+    return '\n\n'.join(lines)
 
-                    # Set color for subjective label
-                    if subjective_label == 'Subjective':
-                        subjective_color = 'subjective'
-                    else:
-                        subjective_color = 'objective'
 
-                    # Display sentiment label and subjective label
-                    st.markdown(f"<p class='review-sentiment {color}'>Sentiment: {sentiment_label}</p>", unsafe_allow_html=True)
-                    st.markdown(f"<p class='review-sentiment {subjective_color}'>{subjective_label}</p>", unsafe_allow_html=True)
+def analyze_reviews(text, title_id):
+    from mini_imdb.data import tmdb
+    from mini_imdb.reviews.sentiment import aspects, predict
+    reviews = [t for t in text.split('\n\n') if t.strip()] if text and text.strip() else []
+    if not reviews and title_id:
+        r = catalog().loc[title_id]
+        reviews = tmdb.reviews(r.title, int(r.year), n=5)
+        if not reviews:
+            return '_No reviews to analyse. Paste one, or set `TMDB_API_KEY` to fetch reviews._'
+    if not reviews:
+        return '_Paste a review (separate several with a blank line)._'
+    preds = predict(reviews)
+    out = []
+    for rev, (lab, p) in zip(reviews, preds):
+        asp = ' · '.join(f"{a}: {'👍' if l == 'Positive' else '👎'}" for a, (l, _) in aspects(rev).items())
+        out.append(f"**{'🟢' if lab == 'Positive' else '🔴'} {lab}** ({p:.0%}) {('— ' + asp) if asp else ''}  \n"
+                   f"<small>{rev[:400]}{'…' if len(rev) > 400 else ''}</small>")
+    pos = sum(lab == 'Positive' for lab, _ in preds)
+    return f"### {pos}/{len(reviews)} positive\n\n" + '\n\n'.join(out)
 
-                    st.write("Review: " + row['Review'])
-                    st.write("--------------------------------------------------------------------")
-            else:
-                st.write("No reviews found for this movie.")
-        else:
-            st.write("Movie not found.")
 
-if __name__ == "__main__":
-    main()
+def seed_picker(lbl):
+    return gr.Dropdown(label=lbl, multiselect=True, max_choices=3, choices=[], allow_custom_value=False,
+                       filterable=True, info='Start typing a title')
 
+
+with gr.Blocks(title='Mini IMDb') as demo:
+    gr.Markdown('# 🎬 Mini IMDb\nSearch 19,680 movies and shows on Netflix, Prime Video and Disney+.')
+    with gr.Tab('Search'):
+        with gr.Row():
+            query = gr.Dropdown(label='Title', choices=[], filterable=True, scale=3, info='Start typing; typos are fine')
+            type_f = gr.Radio(TYPES, value='All', label='Type', scale=1)
+        with gr.Row():
+            plat_f = gr.CheckboxGroup(PLATFORMS, label='Only on (optional)')
+            diversity = gr.Slider(0, 0.5, value=0.0, step=0.1, label='More variety in "You may also like"')
+        with gr.Row():
+            poster = gr.Image(label='Poster', height=360, scale=1, show_label=False)
+            details = gr.Markdown(scale=3)
+        gr.Markdown('### You may also like')
+        recs = gr.Markdown()
+        gr.Markdown('### What reviewers say')
+        with gr.Row():
+            with gr.Column():
+                gr.Markdown('#### 👍 Top positive reviews')
+                pos_reviews = gr.Markdown()
+            with gr.Column():
+                gr.Markdown('#### 👎 Top critical reviews')
+                neg_reviews = gr.Markdown()
+        query.key_up(suggest, [type_f], query)
+        for ev in (query.change, diversity.release, type_f.change, plat_f.change):
+            ev(show_title, [query, diversity, type_f, plat_f], [details, poster, recs])
+        query.change(review_columns, query, [pos_reviews, neg_reviews])
+
+    with gr.Tab('Critically acclaimed'):
+        with gr.Row():
+            a_type = gr.Radio(TYPES, value='Movie', label='Type')
+            a_genre = gr.Dropdown(sorted({g for gs in load_catalog().genres for g in gs}), label='Genre')
+            a_decade = gr.Dropdown(['All'] + [f'{d}s' for d in range(2020, 1910, -10)], value='All', label='Decade')
+            a_plat = gr.Dropdown(['All'] + PLATFORMS, value='All', label='Platform')
+            a_hidden = gr.Checkbox(label='Hidden gems (great but little-known)')
+        a_out = gr.Dataframe(wrap=True)
+        a_inputs = [a_type, a_genre, a_decade, a_plat, a_hidden]
+        for c in a_inputs:
+            c.change(acclaimed_table, a_inputs, a_out)
+        demo.load(acclaimed_table, a_inputs, a_out)
+
+    with gr.Tab('Best watches for you'):
+        b_seeds = seed_picker('Titles you liked (1–3)')
+        with gr.Row():
+            b_type = gr.Radio(TYPES, value='All', label='Type')
+            b_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
+            b_hidden = gr.Checkbox(label='Hidden gems')
+        b_out = gr.Markdown()
+        b_seeds.key_up(suggest_multi, [b_seeds], b_seeds)
+        for c in (b_seeds, b_type, b_plat, b_hidden):
+            c.change(best_watches_md, [b_seeds, b_hidden, b_type, b_plat], b_out)
+
+    with gr.Tab('Weekend playlist'):
+        p_seeds = seed_picker('Films you liked (1–3)')
+        with gr.Row():
+            p_hours = gr.Slider(2, 12, value=6, step=0.5, label='Hours you have')
+            p_mood = gr.Radio(MOODS, value='any', label='Mood')
+            p_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
+        p_btn = gr.Button('Plan my weekend', variant='primary')
+        p_out = gr.Markdown()
+        p_seeds.key_up(suggest_multi, [p_seeds], p_seeds)
+        p_btn.click(playlist_md, [p_seeds, p_hours, p_mood, p_plat], p_out)
+
+    with gr.Tab('Review analyzer'):
+        r_text = gr.Textbox(lines=6, label='Paste a review (several: separate with a blank line)')
+        gr.Markdown('_Or leave it empty and pick a title in the Search tab to fetch reviews from TMDB (needs `TMDB_API_KEY`)._')
+        r_btn = gr.Button('Analyse', variant='primary')
+        r_out = gr.Markdown()
+        r_btn.click(analyze_reviews, [r_text, query], r_out)
+
+if __name__ == '__main__':
+    demo.launch()

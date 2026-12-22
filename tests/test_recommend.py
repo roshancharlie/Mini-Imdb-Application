@@ -1,0 +1,90 @@
+import json
+import time
+
+import numpy as np
+import pytest
+
+from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.recommend.diversify import STRATEGIES, diversify
+
+
+@pytest.mark.parametrize('strategy', STRATEGIES)
+def test_diversify_contract(strategy):
+    rng = np.random.default_rng(0)
+    emb, scores = rng.random((30, 8)), rng.random(30)
+    assert list(diversify(emb, scores, 10, strategy, 0)) == list(np.argsort(-scores)[:10])
+    for level in (0.1, 0.5, 1.0):
+        picked = diversify(emb, scores, 10, strategy, level)
+        assert len(picked) == len(set(picked)) == 10
+    assert len(diversify(emb, scores, 99, strategy, 0.5)) == 30
+    assert len(diversify(emb[:0], scores[:0], 5, strategy, 0.5)) == 0
+    # identical items make the similarity matrix rank 1
+    assert len(set(diversify(np.ones((6, 3)), scores[:6], 6, strategy, 0.3))) == 6
+
+
+@pytest.mark.parametrize('strategy', STRATEGIES)
+def test_diversify_skips_a_near_copy(strategy):
+    emb = np.array([[1, 0], [1, 0.01], [0, 1]])
+    assert 2 in diversify(emb, [0.9, 0.89, 0.8], 2, strategy, 0.8)
+
+
+@pytest.fixture(scope='module')
+def rec():
+    if not (ROOT / 'data' / 'index' / 'ids.json').exists():
+        pytest.skip('no data/index: run python scripts/build_index.py')
+    from mini_imdb.recommend.similar import Recommender
+    return Recommender.load()
+
+
+@pytest.fixture(scope='module')
+def seed():
+    cat = load_catalog()
+    return cat.id[(cat.title == 'Inception') | (cat.title == 'The Matrix')].iloc[0] if \
+        cat.title.isin(['Inception', 'The Matrix']).any() else cat.id.iloc[0]
+
+
+def test_similar(rec, seed):
+    got = rec.similar(seed, k=10)
+    ids = [i for i, _, _ in got]
+    assert len(ids) == len(set(ids)) == 10 and seed not in ids
+    assert all(reason for _, _, reason in got)
+    assert [s for _, s, _ in rec.similar(seed, diversity=0)] == sorted((s for _, s, _ in rec.similar(seed, diversity=0)),
+                                                                       reverse=True)
+
+
+@pytest.mark.parametrize('kwargs', [dict(types=['TV Show']), dict(platforms=['Disney+']),
+                                    dict(types=['Movie'], platforms=['Netflix'], quality_w=0.3, diversity=0.3)])
+def test_filters_still_return_k(rec, seed, kwargs):
+    cat = load_catalog().set_index('id')
+    got = rec.similar(seed, k=10, **kwargs)
+    assert len(got) == 10
+    for i, _, _ in got:
+        assert cat.type[i] in kwargs.get('types', ['Movie', 'TV Show'])
+        assert not set(cat.platforms[i]).isdisjoint(kwargs.get('platforms', cat.platforms[i]))
+
+
+def test_reason_without_shared_people(rec):
+    cat = rec.cat
+    bare = cat.id[(cat.cast.str.len() == 0) & (cat.directors.str.len() == 0) & (cat.countries.str.len() == 0)].iloc[0]
+    assert all(reason for _, _, reason in rec.similar(bare))
+
+
+def test_profile_scores(rec, seed):
+    scores = rec.profile_scores([seed, load_catalog().id.iloc[1]])
+    assert scores.shape == (len(load_catalog()),) and np.isfinite(scores).all()
+    assert not rec.profile_scores([]).any()
+
+
+def test_fast(rec, seed):
+    rec.similar(seed)
+    for strategy in STRATEGIES:
+        start = time.perf_counter()
+        rec.similar(seed, platforms=['Netflix'], strategy=strategy)
+        assert time.perf_counter() - start < 0.2
+
+
+def test_index_ids_match_catalogue():
+    path = ROOT / 'data' / 'index' / 'ids.json'
+    if not path.exists():
+        pytest.skip('no data/index: run python scripts/build_index.py')
+    assert json.loads(path.read_text()) == list(load_catalog().id)

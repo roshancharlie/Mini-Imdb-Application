@@ -1,0 +1,79 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from mini_imdb.recommend import playlist
+
+GENRES = ['drama', 'drama', 'drama', 'drama', 'comedy', 'thriller', 'romance', 'horror']
+N = 40
+CAT = pd.DataFrame({
+    'id': [f't{i}' for i in range(N)],
+    'title': [f'Title {i}' for i in range(N)],
+    'type': ['TV Show' if i % 10 == 9 else 'Movie' for i in range(N)],
+    'genres': [[GENRES[i % 8]] for i in range(N)],
+    'duration_min': [np.nan if i % 10 == 9 else 80 + (i * 13) % 70 for i in range(N)],
+    'platforms': [['Netflix'] if i % 2 else ['Disney+'] for i in range(N)],
+})
+QUALITY = pd.Series(np.linspace(0.2, 0.95, N), index=CAT.id)
+MOODS = pd.DataFrame({'id': CAT.id, **{m: np.random.default_rng(n).random(N)
+                                       for n, m in enumerate(['light', 'tense', 'dark', 'uplifting'])}})
+SEEDS = ['t36', 't38']
+
+
+class Rec:
+    def profile_scores(self, seed_ids):
+        rows = [int(s[1:]) for s in seed_ids]
+        return np.array([max(1 / (1 + abs(i - r) / 10) for r in rows) for i in range(N)])
+
+
+@pytest.fixture(autouse=True)
+def small_catalog(monkeypatch):
+    monkeypatch.setattr(playlist, 'load_catalog', lambda: CAT)
+
+
+def plan(**kw):
+    return playlist.weekend_playlist(SEEDS, rec=Rec(), quality=QUALITY, moods=MOODS, **kw)
+
+
+def best(**kw):
+    return playlist.best_watches(SEEDS, rec=Rec(), quality=QUALITY, **kw)
+
+
+@pytest.mark.parametrize('hours', [1.5, 3, 6, 10])
+def test_playlist_rules(hours):
+    out = plan(hours=hours)
+    ids = [d['id'] for d in out]
+    rows = CAT.set_index('id').loc[ids]
+    assert out and sum(d['minutes'] for d in out) <= hours * 60
+    assert len(ids) == len(set(ids)) and not set(ids) & set(SEEDS)
+    assert (rows.type == 'Movie').all() and (QUALITY[ids] >= 0.5).all()
+    if len(out) >= 3:
+        assert len({g for gs in rows.genres for g in gs}) >= 2
+        assert [d['slot'] for d in out][0] == 'opener' and out[-2]['slot'] == 'main' and out[-1]['slot'] == 'closer'
+    assert out == plan(hours=hours)
+
+
+def test_playlist_fills_the_budget_and_honours_filters():
+    assert sum(d['minutes'] for d in plan()) >= 0.95 * 360
+    assert all(int(d['id'][1:]) % 2 for d in plan(platforms=['Netflix']))
+    assert plan(mood='dark') != plan(mood='light')
+    assert plan(hours=0.5) == [] and plan(min_quality=1.0) == []
+    with pytest.raises(ValueError):
+        plan(mood='sleepy')
+
+
+def test_best_watches():
+    out = best(k=5)
+    assert len(out) == 5 and not {i for i, _, _ in out} & set(SEEDS)
+    assert [s for _, s, _ in out] == sorted((s for _, s, _ in out), reverse=True)
+    assert all(r in ('close to Title 36', 'close to Title 38') for *_, r in out)
+    assert all(int(i[1:]) % 10 == 9 for i, _, _ in best(types=['TV Show']))
+    assert all(int(i[1:]) % 2 == 0 for i, _, _ in best(platforms=['Disney+']))
+    assert best(platforms=['Prime Video']) == []
+    assert playlist.best_watches([], quality=QUALITY, k=1)[0][0] == 't39'
+
+
+def test_hidden_gems_prefers_fewer_votes():
+    votes = pd.Series(1000, index=CAT.id)
+    votes['t34'] = 1
+    assert best(k=1, hidden_gems=True, votes=votes)[0][0] == 't34' != best(k=1)[0][0]
