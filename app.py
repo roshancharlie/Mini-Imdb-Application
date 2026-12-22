@@ -5,6 +5,7 @@ import gradio as gr
 import pandas as pd
 
 from mini_imdb.data.catalog import load_catalog
+from mini_imdb.recommend.similar import DIVERSITY
 
 PLATFORMS = ['Netflix', 'Prime Video', 'Disney+']
 TYPES = ['All', 'Movie', 'TV Show']
@@ -195,7 +196,7 @@ with gr.Blocks(title='Mini IMDb') as demo:
             type_f = gr.Radio(TYPES, value='All', label='Type', scale=1)
         with gr.Row():
             plat_f = gr.CheckboxGroup(PLATFORMS, label='Only on (optional)')
-            diversity = gr.Slider(0, 0.5, value=0.0, step=0.1, label='More variety in "You may also like"')
+            diversity = gr.Slider(0, 0.5, value=DIVERSITY, step=0.05, label='More variety in "You may also like"')
         with gr.Row():
             poster = gr.Image(label='Poster', height=360, scale=1, show_label=False)
             details = gr.Markdown(scale=3)
