@@ -55,12 +55,12 @@ def suggest(data: gr.KeyUpData, type_filter='All'):
     return gr.Dropdown(choices=[(lab, i) for i, lab in hits])
 
 
-def card_list(rows) -> str:
+def card_list(rows, start=1) -> str:
     """rows: (id, score, reason). Markdown list with where-to-watch and rating."""
     if not rows:
         return '_Nothing matched these filters._'
     out = []
-    for n, (i, _, reason) in enumerate(rows, 1):
+    for n, (i, _, reason) in enumerate(rows, start):
         r = catalog().loc[i]
         out.append(f"**{n}. {r.title}** ({r.year}) · {r.type} · {', '.join(r.platforms)} {rating_text(i)}  \n"
                    f"<small>{', '.join(r.genres)} — {reason}</small>")

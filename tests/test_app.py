@@ -116,3 +116,28 @@ def test_people_search_choices(people):
 
 def test_unknown_industry_is_other():
     assert app.film_view(films().assign(industry=''), 'Ann')[0].endswith('Other 3')
+
+
+def test_recommendation_pages(monkeypatch):
+    from mini_imdb.ui import search
+    ids = list(app.catalog().index[:40])
+    calls = []
+
+    class Fake:
+        def similar(self, i, k, **kw):
+            calls.append(k)
+            order = ids[1:k + 1] if k == search.PAGE else ids[2:k + 2]  # the longer list ranks differently
+            return [(x, 1.0, 'why') for x in order]
+
+    search._ranking.cache_clear()
+    monkeypatch.setattr(search, 'recommender', lambda: Fake())
+    first, page, label = search.recs_page(ids[0], 0.05, 'All', [], 1)
+    assert (page, label) == (1, 'Page 1 of 4') and first.startswith(f'**1. {app.catalog().loc[ids[1]].title}**')
+    shown = []
+    for n in range(1, 5):
+        md = search.recs_page(ids[0], 0.05, 'All', [], n)[0]
+        shown += [line for line in md.split('\n\n')]
+    assert len(shown) == 39 and len(set(shown)) == 39  # 10 + 29 new, nothing repeated across pages
+    assert search.recs_page(ids[0], 0.05, 'All', [], 9)[1:] == (4, 'Page 4 of 4')  # Next past the end stays put
+    assert search.recs_page(ids[0], 0.05, 'All', [], 0)[1] == 1
+    assert calls == [10, 100]  # ranked once, then pages come from the cache
