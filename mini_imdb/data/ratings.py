@@ -58,8 +58,10 @@ def match(cat: pd.DataFrame, imdb: pd.DataFrame) -> pd.DataFrame:
     tier[show & (m['seasons'] > 1) & running] = 'run'
     tier[m['last'] & tier.notna()] = 'last'
     # half or double the length is another work even with the same name and year
-    tier[(m['last'] & wrong_length) | (m['duration_min'] > 2 * m['runtime']) | (2 * m['duration_min'] < m['runtime'])] = None
+    unchecked = m['duration_min'].notna() & m['runtime'].isna()  # a short of unknown length is no stand-in for a film
+    tier[(m['last'] & (wrong_length | unchecked)) | (m['duration_min'] > 2 * m['runtime']) | (2 * m['duration_min'] < m['runtime'])] = None
 
+    tier[m['bare'] & (tier == 'run')] = None  # a cut-down title plus only "was on air then" is too weak
     rank = tier.map({'exact': 0, 'near': 1, 'run': 2, 'last': 3})
     # so for those, running that year is as good as it gets: votes then pick 'Friends' 1994 over a 2002 namesake
     rank[(tier == 'run') & (m['seasons'] > 1)] = 0

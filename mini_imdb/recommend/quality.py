@@ -12,7 +12,7 @@ from mini_imdb.data.catalog import canon_genre, load_catalog
 from mini_imdb.data.ratings import load_ratings
 
 GEM_QUANTILE, GEM_MIN_VOTES = 0.75, 1000
-COLUMNS = ['id', 'title', 'type', 'year', 'imdb_rating', 'num_votes', 'score', 'platforms']
+COLUMNS = ['id', 'title', 'year', 'imdb_rating', 'num_votes', 'score', 'platforms']
 
 
 def weighted_rating(rating, votes, prior_mean, m):

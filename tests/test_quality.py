@@ -62,11 +62,13 @@ def test_match():
         title('cjk', 'movie', '千と千尋', '2001', 999),
         title('old', 'tvSeries', 'Friends', '1994', 999, end='2004'), title('new', 'tvSeries', 'Friends', '2002', 5),
         title('short', 'short', 'Gag', '2000', 50, runtime='8'),
+        title('nolength', 'short', 'Deep', '2017', 50, runtime='\\N'), title('seven', 'tvSeries', '7', '2002', 10),
     ])
-    cat = pd.DataFrame({'id': ['heat', 'cjk', 'friends', 'gag', 'uhd'],
-                        'title': ['Heat', '万引き', 'Friends', 'Gag', 'Heat (4K UHD)'],
-                        'year': [1995, 2001, 2003, 2000, 1995],
-                        'type': ['Movie', 'Movie', 'TV Show', 'Movie', 'Movie'],
-                        'duration_min': [100, 100, None, 76, 100], 'seasons': [None, None, 10, None, None]})
+    cat = pd.DataFrame({'id': ['heat', 'cjk', 'friends', 'gag', 'uhd', 'deep', 'seven'],
+                        'title': ['Heat', '万引き', 'Friends', 'Gag', 'Heat (4K UHD)', 'Deep', '7 (Seven)'],
+                        'year': [1995, 2001, 2003, 2000, 1995, 2017, 2019],
+                        'type': ['Movie', 'Movie', 'TV Show', 'Movie', 'Movie', 'Movie', 'TV Show'],
+                        'duration_min': [100, 100, None, 76, 100, 89, None],
+                        'seasons': [None, None, 10, None, None, None, 1]})
     got = match(cat, imdb).set_index('id').imdb_id.to_dict()
     assert got == {'heat': 'exact', 'friends': 'old', 'uhd': 'exact'}
