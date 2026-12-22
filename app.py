@@ -11,6 +11,7 @@ PLATFORMS = ['Netflix', 'Prime Video', 'Disney+']
 TYPES = ['All', 'Movie', 'TV Show']
 MOODS = ['any', 'light', 'tense', 'dark', 'uplifting']
 MISSING = '⚠️ {what} is not built yet. Run `{cmd}` (see README).'
+NO_MODEL = MISSING.format(what='The sentiment model', cmd='python -m scripts.train_sentiment')
 
 
 @lru_cache(maxsize=1)
@@ -105,7 +106,10 @@ def review_columns(i):
         none = '_No reviews found for this title (offline set or TMDB)._'
         return none, ''
     from mini_imdb.reviews.sentiment import split_reviews
-    pos, neg = split_reviews(revs, n=3)
+    try:
+        pos, neg = split_reviews(revs, n=3)
+    except FileNotFoundError:
+        return NO_MODEL, ''
 
     def fmt(items, icon):
         if not items:
@@ -164,7 +168,10 @@ def analyze_reviews(text, title_id):
             return '_No reviews to analyse. Paste one, or set `TMDB_API_KEY` to fetch reviews._'
     if not reviews:
         return '_Paste a review (separate several with a blank line)._'
-    preds = predict(reviews)
+    try:
+        preds = predict(reviews)
+    except FileNotFoundError:
+        return NO_MODEL
     out = []
     for rev, (lab, p) in zip(reviews, preds):
         asp = ' · '.join(f"{a}: {'👍' if l == 'Positive' else '👎'}" for a, (l, _) in aspects(rev).items())
