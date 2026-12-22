@@ -43,11 +43,6 @@ def types_arg(t):
     return None if t == 'All' else [t]
 
 
-def label(i: str) -> str:
-    r = catalog().loc[i]
-    return f"{r.title} ({r.year})"
-
-
 def rating_text(i: str) -> str:
     if i in ratings().index:
         r = ratings().loc[i]
@@ -59,12 +54,6 @@ def suggest(data: gr.KeyUpData, type_filter='All'):
     """Autocomplete: refresh the dropdown's choices on every keystroke."""
     hits = search_index().suggest(data.input_value, limit=10, types=types_arg(type_filter))
     return gr.Dropdown(choices=[(lab, i) for i, lab in hits])
-
-
-def suggest_multi(data: gr.KeyUpData, current):
-    hits = search_index().suggest(data.input_value, limit=10)
-    keep = [(label(i), i) for i in (current or [])]
-    return gr.Dropdown(choices=keep + [(lab, i) for i, lab in hits if i not in (current or [])])
 
 
 def card_list(rows) -> str:
@@ -140,7 +129,8 @@ def acclaimed_table(type_filter, genre, decade, platform, hidden):
     return df.drop(columns=['id'])
 
 
-def best_watches_md(seeds, hidden, type_filter, platforms):
+def best_watches_md(hidden, type_filter, platforms, *picks):
+    seeds = [p for p in dict.fromkeys(picks) if p]
     if not seeds:
         return '_Pick one to three titles you liked._'
     from mini_imdb.recommend.playlist import best_watches
@@ -148,7 +138,8 @@ def best_watches_md(seeds, hidden, type_filter, platforms):
                                   platforms=platforms or None))
 
 
-def playlist_md(seeds, hours, mood, platforms):
+def playlist_md(hours, mood, platforms, *picks):
+    seeds = [p for p in dict.fromkeys(picks) if p]
     if not seeds:
         return '_Pick one to three films you liked._'
     from mini_imdb.recommend.playlist import weekend_playlist
@@ -184,8 +175,15 @@ def analyze_reviews(text, title_id):
 
 
 def seed_picker(lbl):
-    return gr.Dropdown(label=lbl, multiselect=True, max_choices=3, choices=[], allow_custom_value=False,
-                       filterable=True, info='Start typing a title')
+    """Three single-choice boxes: a multiselect filters choices in the browser by the typed text,
+    which hides the typo-tolerant matches the server sends."""
+    gr.Markdown(f'**{lbl}**')
+    with gr.Row():
+        picks = [gr.Dropdown(label=f'Title {n}', choices=[], filterable=True, info='Start typing; typos are fine')
+                 for n in (1, 2, 3)]
+    for box in picks:
+        box.key_up(suggest, None, box, trigger_mode='always_last', show_progress='hidden')
+    return picks
 
 
 with gr.Blocks(title='Mini IMDb') as demo:
@@ -236,9 +234,8 @@ with gr.Blocks(title='Mini IMDb') as demo:
             b_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
             b_hidden = gr.Checkbox(label='Hidden gems')
         b_out = gr.Markdown()
-        b_seeds.key_up(suggest_multi, [b_seeds], b_seeds)
-        for c in (b_seeds, b_type, b_plat, b_hidden):
-            c.change(best_watches_md, [b_seeds, b_hidden, b_type, b_plat], b_out)
+        for c in (*b_seeds, b_type, b_plat, b_hidden):
+            c.change(best_watches_md, [b_hidden, b_type, b_plat, *b_seeds], b_out)
 
     with gr.Tab('Weekend playlist'):
         p_seeds = seed_picker('Films you liked (1–3)')
@@ -248,8 +245,7 @@ with gr.Blocks(title='Mini IMDb') as demo:
             p_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
         p_btn = gr.Button('Plan my weekend', variant='primary')
         p_out = gr.Markdown()
-        p_seeds.key_up(suggest_multi, [p_seeds], p_seeds)
-        p_btn.click(playlist_md, [p_seeds, p_hours, p_mood, p_plat], p_out)
+        p_btn.click(playlist_md, [p_hours, p_mood, p_plat, *p_seeds], p_out)
 
     with gr.Tab('Review analyzer'):
         r_text = gr.Textbox(lines=6, label='Paste a review (several: separate with a blank line)')
