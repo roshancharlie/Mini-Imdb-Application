@@ -111,3 +111,7 @@ def test_people_search_choices(people):
     assert app.PEOPLE_NAMES['Q9'] == 'Anna'
     people.search_people = lambda name, limit=10: pytest.fail('one letter is too short to search')
     search(' a ')
+
+
+def test_unknown_industry_is_other():
+    assert app.film_view(films().assign(industry=''), 'Ann')[0].endswith('Other 3')

@@ -235,9 +235,13 @@ def suggest_people(data: gr.KeyUpData):
                                 for h in hits])
 
 
+def industries_of(df):
+    return df['industry'].replace('', None).fillna('Other')  # unknown arrives as '' or null
+
+
 def film_view(df, name, industries=(), type_filter='All', role='All', streamable=False):
     """Summary of the whole filmography, and a table of the rows that pass the filters."""
-    industry = df['industry'].fillna('Other')
+    industry = industries_of(df)
     years = df['year'].dropna()
     span = '' if years.empty else f', {years.min()}' + (f'–{years.max()}' if years.max() > years.min() else '')
     counts = ' · '.join(f'{k} {v}' for k, v in industry.value_counts().items())
@@ -282,7 +286,7 @@ def load_films(qid, type_filter, role, streamable):
     df = people.filmography(qid)
     if df.empty:
         return nothing('_No filmography found on Wikidata._')
-    industries = sorted(df['industry'].fillna('Other').unique())
+    industries = sorted(industries_of(df).unique())
     return (df, gr.Row(visible=True), gr.CheckboxGroup(choices=industries, value=[]),
             *show_films(qid, df, [], type_filter, role, streamable))
 
