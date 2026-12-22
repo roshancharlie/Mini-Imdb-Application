@@ -107,7 +107,7 @@ level is recall-weighted and low against a label as broad as genre.
 
 | use | verdict | why |
 |---|---|---|
-| (a) same-niche signal | marginal: keep the hook (`niche_bonus`), do not wire it into the app yet | +0.002 [+0.001, +0.004] over the app baseline, genres and long tail unchanged, but a near-identical rebuild gave +0.001 [-0.002, +0.004] (see the stability warning below). |
+| (a) same-niche signal | do not ship yet: hook kept (`niche_bonus`), not wired into the app | +0.002 [+0.001, +0.004] over the app baseline, genres and long tail unchanged, but a near-identical rebuild gave +0.001 [-0.002, +0.004] with a different tuned bonus (see the stability warning below). |
 | (b) cap per niche | do not ship | every N lowers nDCG. Cap 3 costs 0.004 for +0.03 genres; DPP 0.1 costs the same for +0.21 genres. |
 | (c) niche explore slot | do not ship | +0.04 genres for -0.001 (CI includes 0). A plain "add a new genre" slot gets +0.77 genres for -0.003. |
 
@@ -170,7 +170,8 @@ Length of the mean of the unit embeddings: 0.701
   is not distinguishable from 0, so the shipped build stays on raw embeddings. Worth revisiting if coverage matters.
 - Stability warning: the "raw" row rebuilds the shipped niches from the same vectors re-normalised in memory. It
   gives 1498 niches (not 1464) and a same-niche bonus of +0.0011 [-0.0021, +0.0043] (not +0.002). Niche membership
-  moves with float noise, and the gain in (a) is at the edge of what this data can show. Do not pick D from the
+  moves with float noise; that row also tuned to a larger bonus (0.05, not 0.02), so its smaller gain and wider
+  interval reflect both. The gain in (a) is at the edge of what this data can show. Do not pick D from the
   last column: that would be selecting on the held-out half.
 
 ## Spherical k-means as the alternative
@@ -196,13 +197,18 @@ k = titles / 40.
 - EMA + revival, k=2500: 71 s (measured)
 - graph + consensus: kNN 19 s of 78 s at 19,679; projected to 100,000: 486 s kNN (quadratic) plus at least 303 s for Louvain, split and second pass = about 13 min
 
-- As a ranking signal k-means groups beat the graph niches: +0.003 to +0.006 over three seeds (both variants),
-  against +0.002. On the tuning half, which should choose, the best is EMA seed 1 (0.3892) and every k-means run
-  but one (seed 2, 0.3868) is above the graph's 0.3875. The gaps are of seed-to-seed size.
-- As niches they are worse: every title is forced into a group (no -1), groups reach 180 titles, and subject
-  B-cubed precision is less than half. Not a replacement for `niches.parquet`; a better candidate for the (a) signal.
-- Scale: k-means fits 100k in about a minute; the exact-kNN graph needs about 13 minutes (projection) on this CPU.
-  The 100k k-means timings use jittered copies of the 20k vectors, and both exclude embedding the new titles.
+- As a ranking signal k-means groups scored at least as high as the graph niches: +0.003 to +0.006 over three seeds
+  (both variants) against +0.002. There is no paired interval between the two, and the closest seed (+0.0029) is
+  about equal. On the tuning half, which should choose, the best is EMA seed 1 (0.3892); every k-means run but one
+  (seed 2, 0.3868) is above the graph's 0.3875.
+- On the chance-adjusted and genre measures k-means is level or better: subject AMI 0.114-0.139 against 0.113,
+  genre F0.5 0.147-0.170 against 0.115. (Its low subject B-cubed precision says little, as noted above.)
+- It does not replace `niches.parquet` as built: every title is forced into a group (no -1) and groups reach
+  144-181 titles, over the 60 cap. Size-capped k-means with an "unassigned" cutoff is untested and is the obvious
+  next candidate, for the (a) signal too and especially at 100k.
+- Scale: k-means fits 100k in about a minute. The exact-kNN graph is roughly 6-13 minutes (two runs on a noisy
+  machine: one timed 2,000 query rows against 100k, one scaled the 20k kNN time quadratically). Timings use
+  jittered copies of the 20k vectors and exclude embedding the new titles.
 
 ## Wikipedia plot in the embedded text
 

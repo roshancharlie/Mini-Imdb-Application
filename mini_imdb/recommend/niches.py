@@ -7,7 +7,9 @@ import pandas as pd
 
 from mini_imdb.data.catalog import ROOT
 
-NICHE_BONUS = 0.02  # picked on the tuning half; +0.002 held-out nDCG@10 (research/results_niches.md)
+# Tuning-half pick. +0.002 held-out nDCG@10, but a near-identical rebuild gave +0.001 with a CI spanning 0, so the
+# app does not use it (research/results_niches.md).
+NICHE_BONUS = 0.02
 
 
 @lru_cache(maxsize=1)
