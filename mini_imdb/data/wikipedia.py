@@ -1,6 +1,6 @@
 """Full-article facts from English Wikipedia (text CC BY-SA 4.0), via the keyless MediaWiki API."""
 import re
-import time
+from concurrent.futures import ProcessPoolExecutor
 from urllib.parse import quote
 
 import mwparserfromhell
@@ -86,28 +86,27 @@ def parse_article(wikitext: str) -> dict:
 def wikipedia_articles(titles) -> dict:
     """{title: parsed article + wikipedia_url, wikipedia_revid}; 50 pages per request."""
     titles = sorted(set(titles))
-    out = {}
+    found = {}  # title -> (page title, revision)
     for start in range(0, len(titles), 50):
         batch = titles[start:start + 50]
         params = {'action': 'query', 'format': 'json', 'formatversion': 2, 'prop': 'revisions',
                   'rvprop': 'ids|content', 'rvslots': 'main', 'redirects': 1, 'titles': '|'.join(batch), 'maxlag': 5}
         renamed, pages, more = {}, {}, {}
         while more is not None:
-            began = time.time()
             data = fetch(API, params | more, 'wikipedia')
             query = data['query']
             renamed |= {r['from']: r['to'] for r in query.get('normalized', []) + query.get('redirects', [])}
             pages |= {p['title']: p['revisions'][0] for p in query['pages'] if p.get('revisions')}
             more = data.get('continue')
-            time.sleep(max(0.0, 0.25 - (time.time() - began)))
         for title in batch:
             target = renamed.get(title, title)
             target = renamed.get(target, target)
             if target in pages:
-                rev = pages[target]
-                out[title] = parse_article(rev['slots']['main']['content']) | {
-                    'wikipedia_url': 'https://en.wikipedia.org/wiki/' + quote(target.replace(' ', '_')),
-                    'wikipedia_revid': rev['revid']}
+                found[title] = target, pages[target]
         if start % 1000 == 0:
             print(f'wikipedia {start}/{len(titles)}', flush=True)
-    return out
+    with ProcessPoolExecutor() as pool:  # parsing wikitext costs far more than fetching it
+        parsed = pool.map(parse_article, (rev['slots']['main']['content'] for _, rev in found.values()), chunksize=50)
+        return {title: article | {'wikipedia_url': 'https://en.wikipedia.org/wiki/' + quote(target.replace(' ', '_')),
+                                  'wikipedia_revid': rev['revid']}
+                for (title, (target, rev)), article in zip(found.items(), parsed)}

@@ -5,7 +5,6 @@ import pytest
 
 from mini_imdb.data import wikidata
 from mini_imdb.data.catalog import ROOT, load_catalog
-from mini_imdb.data.wikipedia import parse_article
 
 HF = ROOT / 'data' / 'hf'
 built = pytest.mark.skipif(not (HF / 'titles.parquet').exists(), reason='run scripts/build_hf_dataset.py')
@@ -30,6 +29,8 @@ def test_matching_uses_people_to_reject_and_pick(monkeypatch):
 
 
 def test_parse_article():
+    pytest.importorskip('mwparserfromhell')
+    from mini_imdb.data.wikipedia import parse_article
     text = ('{{Infobox film\n| budget = {{US$|5 million}}<ref>x</ref>\n| country = {{ubl|India|France}}\n}}\n'
             "'''X''' is a [[film]].\n== Premise ==\nA [[hero|man]] runs.\n== Reception ==\n=== Critical response ===\n"
             'Liked.\n[[Category:2000 films]]')
@@ -39,6 +40,34 @@ def test_parse_article():
     assert a['reception'].count('Liked.') == 1
     assert (a['budget_text'], a['infobox_country']) == ('US$5 million', 'India; France')
     assert a['wiki_categories'] == ['2000 films']
+
+
+def test_conflicting_people_reject_a_same_title_match(monkeypatch):
+    cat = pd.DataFrame([{'id': 'show', 'title': 'Snow Queen', 'year': 2005, 'type': 'TV Show', 'directors': [],
+                         'cast': ['Pax Baldwin', 'Sydney White', 'Juliet Stevenson']},
+                        {'id': 'film', 'title': 'Homeland', 'year': 2019, 'type': 'Movie',
+                         'directors': ['Anindya Chatterjee'], 'cast': []}])
+    facts = {'Q1': {'directors': set(), 'cast': {'hyun bin', 'sung yu ri', 'im joo eun'}, 'sitelinks': 1,
+                    'start': 2006, 'label': {'snow queen'}},
+             'Q2': {'directors': {'sarik andreasyan'}, 'cast': set(), 'sitelinks': 1, 'start': 2020,
+                    'label': {'homeland'}}}
+    monkeypatch.setattr(wikidata, 'candidate_facts', lambda qids: {q: facts[q] for q in qids})
+    assert wikidata.match(cat, {'homeland': {('Q2', 2020)}}, {'snow queen': {('Q1', None)}}).empty
+
+
+def test_fuzzy_needs_the_same_numbers_and_people(monkeypatch):
+    cat = pd.DataFrame([{'id': 'x', 'title': 'The Plagues of Breslau', 'year': 2018, 'type': 'Movie',
+                         'directors': ['Pat Vega'], 'cast': []}])
+    fact = {'directors': {'pat vega'}, 'cast': set(), 'sitelinks': 1, 'start': 2018, 'label': set()}
+    monkeypatch.setattr(wikidata, 'candidate_facts', lambda qids: {q: fact for q in qids})
+    assert wikidata.match(cat, {'plague of breslau': {('Q1', 2018)}}, {}).match_method.tolist() == ['fuzzy_title+people']
+    assert wikidata.match(cat, {'plagues of breslau 2': {('Q1', 2018)}}, {}).empty
+
+
+def test_disney_rows_are_left_out():
+    from scripts.build_hf_dataset import open_rows
+    cat = pd.DataFrame({'platforms': [['Netflix'], ['Disney+'], ['Disney+', 'Netflix']]})
+    assert open_rows(cat).platforms.tolist() == [['Netflix']]
 
 
 def test_push_script_import_has_no_side_effects(monkeypatch):
@@ -57,6 +86,7 @@ def test_schema_and_ids():
     assert need <= set(df.columns)
     assert not {'imdb_rating', 'num_votes'} & set(df.columns)
     assert df.id.is_unique and df.id.isin(load_catalog().id).all()
+    assert not df.platforms.map(lambda p: 'Disney+' in p).any()
     has_text = df.summary.notna() | df.plot.notna()
     assert df.loc[has_text, ['wikipedia_url', 'wikipedia_revid']].notna().all().all()
 

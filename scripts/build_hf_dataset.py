@@ -1,9 +1,9 @@
 """Build data/hf/: titles.parquet, embeddings.parquet and the dataset card. Does not upload anything.
 
-Usage: python scripts/build_hf_dataset.py [--without-disney]
-Run `python -m mini_imdb.data.wikidata` first (it writes data/wikidata.parquet).
+Usage: python scripts/build_hf_dataset.py
+Run `python -m mini_imdb.data.wikidata` first (it writes data/wikidata.parquet) and, for mood columns,
+`python -m mini_imdb.reviews.mood`. Titles listed on Disney+ are left out: that file has no open licence.
 """
-import argparse
 import json
 import sys
 from pathlib import Path
@@ -14,6 +14,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mini_imdb.data.catalog import ROOT, load_catalog  # noqa: E402
 from mini_imdb.data.wikipedia import INFOBOX, SECTIONS, wikipedia_articles  # noqa: E402
+from mini_imdb.reviews import mood  # noqa: E402
 
 LISTS = ['subjects', 'original_language', 'narrative_locations', 'wiki_categories']
 WIKI_COLUMNS = ['summary', *SECTIONS, *INFOBOX, 'wiki_categories', 'wikipedia_url', 'wikipedia_revid']
@@ -23,7 +24,7 @@ COLUMNS = {
     'title, year, type': 'from the catalogue; `type` is Movie or TV Show; a show\'s `year` is usually its latest season',
     'genres, genres_raw': 'canonical genre labels (classification) and the platforms\' own labels',
     'description, cast, directors, countries, age_rating, duration_min, seasons': 'platform catalogue metadata',
-    'platforms': 'Netflix / Prime Video / Disney+ listings in the source snapshot (not current availability)',
+    'platforms': 'Netflix / Prime Video listings in the source snapshot (not current availability)',
     'decade, is_international': 'derived: year bucket; true when production countries are known and exclude the US',
     'light, tense, dark, uplifting': 'derived mood scores, 0-1 (only if the mood model was available at build time)',
     'wikidata_id, imdb_id, match_method': 'Wikidata item, its IMDb title id (P345, a join key), how the row was matched',
@@ -35,6 +36,11 @@ COLUMNS = {
     'infobox_*, budget_text, box_office_text': 'infobox values as written (free text, mixed currencies)',
     'wiki_categories': 'categories written in the article (template-added ones are absent)',
 }
+
+
+def open_rows(cat: pd.DataFrame) -> pd.DataFrame:
+    """Drop every title listed on Disney+, not only Disney-only ones: a merged row may carry that file's text."""
+    return cat[cat.platforms.map(lambda p: 'Disney+' not in p)].reset_index(drop=True)
 
 
 def add_derived(df: pd.DataFrame) -> pd.DataFrame:
@@ -78,7 +84,7 @@ configs:
 # Mini IMDb: streaming movies and TV shows
 
 {len(df):,} titles ({(df.type == 'Movie').sum():,} movies, {(df.type == 'TV Show').sum():,} TV shows) listed on
-Netflix, Prime Video or Disney+, enriched from Wikidata and Wikipedia, with text embeddings.
+Netflix or Prime Video, enriched from Wikidata and Wikipedia, with text embeddings.
 Not affiliated with or endorsed by IMDb, the streaming platforms or the Wikimedia Foundation.
 
 ```python
@@ -93,10 +99,16 @@ vectors = load_dataset("<repo-id>", "embeddings")["train"]  # same ids, same ord
 |---|---|---|
 | Kaggle [Netflix Movies and TV Shows](https://www.kaggle.com/datasets/shivamb/netflix-shows) by Shivam Bansal | catalogue | CC0: Public Domain (as declared by the uploader) |
 | Kaggle [Amazon Prime Movies and TV Shows](https://www.kaggle.com/datasets/shivamb/amazon-prime-movies-and-tv-shows) by Shivam Bansal | catalogue | CC0: Public Domain (as declared by the uploader) |
-| Kaggle [Disney+ Movies and TV Shows](https://www.kaggle.com/datasets/shivamb/disney-movies-and-tv-shows) by Shivam Bansal | catalogue | "Data files (c) Original Authors" - **not an open licence; redistribution not confirmed** |
 | [Wikidata](https://www.wikidata.org) | ids, scores, awards, subjects | CC0 1.0 |
 | [English Wikipedia](https://en.wikipedia.org) | `summary`, `plot`, `reception`, `production`, `release_text`, `accolades`, infobox fields, `wiki_categories` | CC BY-SA 4.0 |
 | [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) | embeddings | MIT (model) |
+
+Kaggle licences were read from each dataset's Kaggle metadata.
+
+**Left out:** every title listed in
+[Disney+ Movies and TV Shows](https://www.kaggle.com/datasets/shivamb/disney-movies-and-tv-shows) (same author),
+including titles also on Netflix or Prime Video. Kaggle gives its licence as "Data files (c) Original Authors",
+which is not an open licence.
 
 ## Attribution and share-alike
 
@@ -127,6 +139,8 @@ Config `embeddings`: `id`, `embedding` (384 float32, unit length, so a dot produ
 - Classifications: canonical genres (platform labels mapped onto one vocabulary), decade, is_international. {mood_note}
 - Matching: normalised title or alias, blocked on publication year (+-1), confirmed or rejected by director/cast
   overlap; `match_method` says which rows had that confirmation (`*title+people`) and which did not (`title+year`).
+  `loose_*` rows matched without the subtitle or bracketed text, `fuzzy_*` rows on a near-identical spelling;
+  both always have the people confirmation.
 
 ## Coverage (share of rows with a value)
 
@@ -155,10 +169,8 @@ def embeddings(cat: pd.DataFrame) -> np.ndarray:
     return embed(cat).astype(np.float32)
 
 
-def main(without_disney: bool = False, out: Path = ROOT / 'data' / 'hf'):
-    cat = load_catalog()
-    if without_disney:
-        cat = cat[cat.platforms.map(lambda p: p != ['Disney+'])].reset_index(drop=True)
+def main(out: Path = ROOT / 'data' / 'hf'):
+    cat = open_rows(load_catalog())
     wikidata = pd.read_parquet(ROOT / 'data' / 'wikidata.parquet')
     df = cat.drop(columns='key').merge(wikidata, on='id', how='left')
 
@@ -171,22 +183,18 @@ def main(without_disney: bool = False, out: Path = ROOT / 'data' / 'hf'):
         df[column] = df[column].map(lambda v: list(v) if isinstance(v, (list, np.ndarray)) else [])
     df = add_derived(df)
 
-    try:
-        from mini_imdb.reviews.mood import mood_scores
-        df = df.merge(mood_scores(load_catalog()), on='id', how='left')
-        mood = True
-    except ImportError:
+    # without its model file mood_scores() silently falls back to genre flags, which is not worth publishing
+    if has_mood := mood.PATH.exists():
+        df = df.merge(mood.mood_scores(load_catalog()), on='id', how='left')
+    else:
         print('mood scores unavailable: columns left out')
-        mood = False
 
     out.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out / 'titles.parquet', index=False)
     pd.DataFrame({'id': df.id, 'embedding': list(embeddings(cat))}).to_parquet(out / 'embeddings.parquet', index=False)
-    (out / 'README.md').write_text(build_card(df, mood), encoding='utf-8')
-    print(f'wrote {len(df)} rows to {out} (mood={mood})')
+    (out / 'README.md').write_text(build_card(df, has_mood), encoding='utf-8')
+    print(f'wrote {len(df)} rows to {out} (mood={has_mood})')
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--without-disney', action='store_true', help='drop titles listed only in the Disney+ file')
-    main(parser.parse_args().without_disney)
+    main()
