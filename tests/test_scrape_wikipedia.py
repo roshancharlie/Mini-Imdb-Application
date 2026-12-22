@@ -28,5 +28,5 @@ def test_parse_wikitext():
     page = {'title': 'T', 'url': 'u', 'revid': 1, 'text': "{{Infobox film|name=T}}\n'''T''' is a [[film]].\n"
             '== Plot ==\nA man <ref>x</ref>returns home.\n{| class="wikitable"\n|cell\n|}\n[[Category:2000 films]]\n'}
     row = s.parse(('t-2000', 'en', page, {'hi': 'टी'}))
-    assert (row['summary'], row['plot'], row['categories']) == ('T is a film.', 'A man returns home.', ['2000 films'])
+    assert (row['summary'], row['plot_text'], row['categories']) == ('T is a film.', 'A man returns home.', ['2000 films'])
     assert row['revid'] == 1 and row['url'] == 'u' and 'टी' in row['langlinks'] and row['reception'] is None

@@ -42,9 +42,9 @@ def world(monkeypatch):
 
 def test_offline_first(world):
     calls, _, monkeypatch = world
-    monkeypatch.setattr(d, '_offline', lambda: {'t': [{'id': 't', 'lang': 'en', 'title': 'T', 'url': 'u', 'plot': PLOT}]})
+    monkeypatch.setattr(d, '_offline', lambda: {'t': [{'id': 't', 'lang': 'en', 'title': 'T', 'url': 'u', 'plot_text': PLOT}]})
     got = d.details('t')
-    assert got['plot'] == PLOT and calls == []
+    assert got['plot_text'] == PLOT and calls == []
     assert got['plot_source'] == {'name': 'Wikipedia (en): T', 'url': 'u', 'licence': 'CC BY-SA 4.0'}
     assert got['sources'][0] == 'Plot: Wikipedia (en): T, u (CC BY-SA 4.0)' and 'CC0' in got['sources'][1]
     assert got['facts']['rt_score'] == 90 and got['facts']['original_language'] == ['Hindi']
@@ -59,7 +59,7 @@ def test_english_then_tvmaze_then_native_then_wikidata(world):
     answers['en'], answers['hi'] = page(plot=False, hi='टी'), page('hi')
     answers['tvmaze'] = {'name': 'T', 'url': 'https://www.tvmaze.com/shows/1', 'summary': f'<p><b>T</b> &amp; {PLOT}</p>'}
     got = d.details('t')
-    assert got['plot'] == f'T & {PLOT}' and got['plot_source']['licence'] == 'CC BY-SA 4.0'
+    assert got['plot_text'] == f'T & {PLOT}' and got['plot_source']['licence'] == 'CC BY-SA 4.0'
     assert 'tvmaze.com' in got['sources'][0] and calls == ['en', 'tvmaze']
 
     d._cache.clear(), calls.clear()
@@ -69,7 +69,7 @@ def test_english_then_tvmaze_then_native_then_wikidata(world):
     d._cache.clear(), calls.clear()
     answers['hi'] = None
     got = d.details('t')
-    assert got['plot'] is None and got['facts']['description'] == '2000 television series'
+    assert got['plot_text'] is None and got['facts']['description'] == '2000 television series'
     assert calls == ['en', 'tvmaze', 'hi', 'descriptions']
     assert got['sources'] == ['Facts: Wikidata, https://www.wikidata.org/wiki/Q1 (CC0)']
 
@@ -78,11 +78,11 @@ def test_failures_are_not_cached(world):
     calls, answers, _ = world
     answers['en'] = requests.ConnectionError('down')
     answers['hi'] = None
-    assert d.details('t')['plot'] is None
+    assert d.details('t')['plot_text'] is None
     answers['en'] = page()
-    assert d.details('t')['plot'] == PLOT
+    assert d.details('t')['plot_text'] == PLOT
     calls.clear()
-    assert d.details('t')['plot'] == PLOT and calls == []
+    assert d.details('t')['plot_text'] == PLOT and calls == []
 
 
 def test_unknown_title_is_empty(world):

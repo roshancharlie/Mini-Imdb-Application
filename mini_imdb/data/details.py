@@ -41,7 +41,7 @@ def _wikidata() -> dict:
 def _offline() -> dict:
     """id -> rows, English first."""
     try:
-        df = pd.read_parquet(PAGES, columns=['id', 'lang', 'title', 'url', 'plot'])
+        df = pd.read_parquet(PAGES, columns=['id', 'lang', 'title', 'url', 'plot_text'])
     except (OSError, KeyError, ValueError):
         return {}
     out = {}
@@ -70,7 +70,7 @@ def _facts(title: dict, data: dict) -> dict:
 def _plot(text, name: str, url: str, lang: str) -> dict | None:
     if not isinstance(text, str) or len(text.strip()) < 40:  # empty section or "to be announced"
         return None
-    return {'plot': text.strip(), 'plot_language': lang,
+    return {'plot_text': text.strip(), 'plot_language': lang,
             'plot_source': {'name': name, 'url': url, 'licence': CC_BY_SA}}
 
 
@@ -133,9 +133,9 @@ def _live(title: dict, data: dict, rows: list, left) -> tuple[dict | None, str |
 
 
 def details(title_id: str) -> dict:
-    """{'plot', 'plot_source': {name, url, licence}, 'plot_language', 'facts', 'sources'} for one title.
+    """{'plot_text', 'plot_source': {name, url, licence}, 'plot_language', 'facts', 'sources'} for one title.
 
-    'plot' and its two companions are None when no source has one; {} when nothing at all is known.
+    'plot_text' and its two companions are None when no source has one; {} when nothing at all is known.
     Results are cached unless a source failed."""
     if title_id in _cache:
         return _cache[title_id]
@@ -145,7 +145,7 @@ def details(title_id: str) -> dict:
 
     found, description, failed = None, None, False
     for r in rows:
-        if found := _plot(r['plot'], f"Wikipedia ({r['lang']}): {r['title']}", r['url'], r['lang']):
+        if found := _plot(r['plot_text'], f"Wikipedia ({r['lang']}): {r['title']}", r['url'], r['lang']):
             break
     if not found and (title or data):
         found, description, failed = _live(title, data, rows, lambda cap: min(cap, deadline - time.monotonic()))
@@ -153,7 +153,7 @@ def details(title_id: str) -> dict:
     facts = _facts(title, data) | ({'description': description} if description else {})
     if not found and not data and not description:
         return {}
-    out = {'plot': None, 'plot_source': None, 'plot_language': None} | (found or {}) | {'facts': facts, 'sources': []}
+    out = {'plot_text': None, 'plot_source': None, 'plot_language': None} | (found or {}) | {'facts': facts, 'sources': []}
     if found:
         source = found['plot_source']
         out['sources'].append(f"Plot: {source['name']}, {source['url']} ({source['licence']})")

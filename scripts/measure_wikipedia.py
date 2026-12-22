@@ -76,15 +76,15 @@ def main(live: bool) -> None:
 
     wiki.GAP = 0.5  # TVmaze allows 20 calls in 10 s
     for r in s.itertuples():
-        add('1 offline enwiki plot', r, english['plot'].get(r.id))
+        add('1 offline enwiki plot', r, english['plot_text'].get(r.id))
         add('1b enwiki lead (not a plot)', r, english.summary.get(r.id))
         if r.stratum in NATIVE:
-            add('3 native-wiki plot', r, native['plot'].get(r.id))
+            add('3 native-wiki plot', r, native['plot_text'].get(r.id))
         if r.type == 'TV Show':
             text, seconds = timed(lambda: tvmaze(r.imdb_id)) if isinstance(r.imdb_id, str) else (None, None)
             add('4 TVmaze summary', r, text, seconds)
         add('5 Wikidata description (not a plot)', r, descriptions.get(r.wikidata_id))
-        combined = english['plot'].get(r.id) or native['plot'].get(r.id)
+        combined = english['plot_text'].get(r.id) or native['plot_text'].get(r.id)
         add('= any wiki plot', r, combined)
     if live:
         wiki.GAP = 7  # stay under the Wikipedia limit so the latency is not a 429 wait

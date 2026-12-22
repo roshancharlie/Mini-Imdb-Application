@@ -25,7 +25,7 @@ from mini_imdb.data.wikipedia import clean
 
 DATA = ROOT / 'data'
 RAW = DATA / 'raw' / 'wikipedia'
-COLUMNS = ['id', 'lang', 'title', 'url', 'revid', 'summary', 'plot', 'production', 'reception', 'langlinks', 'categories']
+COLUMNS = ['id', 'lang', 'title', 'url', 'revid', 'summary', 'plot_text', 'production', 'reception', 'langlinks', 'categories']
 PRODUCTION = ('Production', 'Development', 'Filming')
 RECEPTION = ('Reception', 'Critical response', 'Critical reception', 'Response', 'Reviews')
 
@@ -134,7 +134,7 @@ def parse(job: tuple) -> dict:
     plain = lambda s: clean(s) or None if s else None
     english = lang == 'en'
     return {'id': key, 'lang': lang, 'title': page['title'], 'url': page['url'], 'revid': page['revid'],
-            'summary': plain(lead), 'plot': plain(wiki.find_section(sections, *wiki.PLOT_HEADINGS.get(lang, ()))),
+            'summary': plain(lead), 'plot_text': plain(wiki.find_section(sections, *wiki.PLOT_HEADINGS.get(lang, ()))),
             'production': plain(wiki.find_section(sections, *PRODUCTION)) if english else None,
             'reception': plain(wiki.find_section(sections, *RECEPTION)) if english else None,
             'langlinks': json.dumps(links, ensure_ascii=False), 'categories': [c.strip() for c in categories]}
@@ -163,7 +163,7 @@ def build(rows: list[dict], out) -> pd.DataFrame:
     df.to_parquet(tmp, index=False)
     tmp.replace(out)
     print(f'{out}: {len(df)} rows, {df.id.nunique()} of {len(seen)} titles, '
-          f'{df['plot'].notna().sum()} rows with a plot', flush=True)
+          f'{df["plot_text"].notna().sum()} rows with a plot', flush=True)
     return df
 
 
