@@ -1,6 +1,7 @@
 """Playlist solvers on the objective of playlist._pick. Run: python -m research.playlist_research [--sets 200]
 
-The original benchmark is not in git, so this is a reconstruction: 3 seed films per set, drawn by sqrt(votes).
+The original benchmark is not in git, so this is a reconstruction. Budget use = minutes / budget,
+quality-minutes (q_per_budget) = sum(quality_scores x minutes) / budget, genres = distinct genres.
 Needs data/index, data/ratings.parquet and data/models/mood.parquet.
 """
 import argparse
@@ -240,12 +241,11 @@ def run_one(job):
 
 
 def seed_sets(seed, n):
+    """n random draws (uniform) of 3 movies that have an IMDb rating."""
     cat = load_catalog()
-    votes = load_ratings().drop_duplicates('id').set_index('id').num_votes.reindex(cat.id).fillna(0)
-    movie = (cat.type == 'Movie').to_numpy()
-    w = np.sqrt(votes.to_numpy()) * movie
+    rated = cat.id[(cat.type == 'Movie') & cat.id.isin(load_ratings().id)].to_numpy()
     rng = np.random.default_rng(seed)
-    return [(seed, k, rng.choice(cat.id.to_numpy(), 3, replace=False, p=w / w.sum()).tolist()) for k in range(n)]
+    return [(seed, k, rng.choice(rated, 3, replace=False).tolist()) for k in range(n)]
 
 
 def check_exact():
@@ -277,6 +277,7 @@ def main():
     short = runs[runs.of_optimal < 1 - 1e-9].groupby('method', sort=False).size()
     print('runs below optimal, of', len(jobs), '\n', short.to_string())
     arcs = pd.DataFrame([a for _, a in results if a])
+    print('playlists with 3+ films:', len(arcs))
     print(arcs.drop(columns='set').groupby('seed').mean().round(3).to_string())
 
 

@@ -9,37 +9,55 @@ Machine: owner's Windows PC, 24 logical CPUs, shared with other jobs, so latenci
 
 ## Playlist (6 h, 200 seed sets x 2 seeds, mean of both seeds)
 
-The earlier benchmark script is not in git, so this is a reconstruction (3 seed films drawn by sqrt(votes)).
-It does **not** reproduce the earlier numbers for the current beam search: budget use 99.2% (earlier 98.3/98.4),
-quality-minutes .964 per budget or .973 per minute (.853/.861), genres 5.1 (3.8/3.7). The ordering against
-greedy and knapsack agrees, but compare only within this table.
+**Reconstruction.** The earlier benchmark script was never committed; this one is
+`research/playlist_research.py`. Seed sets: uniform random draws of 3 rated movies, 200 for each of seeds 0 and 1.
+Budget 6 h. Budget use = total minutes / budget. Quality-minutes = sum(quality x minutes) / budget, quality from
+`quality_scores()`. Genres = distinct genres (without `playlist._NOT_GENRES`). The baseline is the current beam
+search rerun here; do not compare with the earlier figures (.853/.861 quality-minutes, 3.8/3.7 genres).
+A sweep of seed-set size (1, 2, 3, 5) with uniform and sqrt(votes) draws did not reproduce them either: beam
+quality-minutes .95-.97 and genres 4.7-5.4 (with sum(score x minutes) / budget instead: .36-.71).
 
 The objective is the one inside `playlist._pick` (score x minutes, 0.3 repeat-genre penalty, 3+ films need 2+ genres).
+"Optimal" means optimal for that objective within the 60-film pool `_pick` is given.
 
 | method | % of optimal | runs below optimal (of 400) | budget use | quality-min / budget | genres (Hill 0) | Hill 1 | Hill 2 | ms p50 / p95 / max |
 |---|---|---|---|---|---|---|---|---|
-| greedy | 89.6 | 391 | 92.5% | .899 | 3.72 | 3.33 | 3.06 | 0 / 0 / 0 |
-| knapsack (no penalty) | 94.6 | 355 | 99.6% | .967 | 3.92 | 3.47 | 3.17 | 1.7 / 2.8 / 4.5 |
-| beam (current) | 99.35 | 161 | 99.2% | .964 | 5.10 | 4.68 | 4.33 | 2.0 / 3.5 / 4.5 |
-| genetic | 99.45 | 188 | 99.4% | .966 | 5.22 | 4.81 | 4.48 | 152 / 202 / 238 |
-| simulated annealing | 99.9 | 50 | 99.4% | .967 | 5.22 | 4.82 | 4.49 | 141 / 185 / 246 |
-| exact branch and bound | 100 | 0 | 99.4% | .968 | 5.22 | 4.82 | 4.50 | 6.5 / 25 / 69 |
+| greedy | 87.7 | 393 | 92.1% | .898 | 3.19 | 2.86 | 2.64 | 0 / 0 / 2 |
+| knapsack (no penalty) | 93.8 | 369 | 99.7% | .970 | 3.50 | 3.06 | 2.77 | 2.5 / 12 / 16 |
+| beam (current) | 99.05 | 187 | 99.4% | .968 | 4.71 | 4.35 | 4.06 | 3.1 / 15 / 22 |
+| genetic | 99.25 | 224 | 99.6% | .969 | 4.98 | 4.65 | 4.37 | 185 / 893 / 1042 |
+| simulated annealing | 99.85 | 75 | 99.6% | .970 | 4.89 | 4.56 | 4.28 | 176 / 875 / 976 |
+| exact branch and bound | 100 | 0 | 99.6% | .971 | 4.91 | 4.58 | 4.31 | 15 / 130 / 614 |
+
+Timings are from a loaded machine; a quieter run on sqrt(votes) seed sets gave p50 / p95 / max of
+2.0 / 3.5 / 4.5 ms (beam) and 6.5 / 25 / 69 ms (exact).
+
+### Cheaper alternative: a wider beam (same 400 problems)
+
+| `_BEAM` | % of optimal | runs below optimal | ms p50 / p95 / max |
+|---|---|---|---|
+| 200 (current) | 99.06 | 187 | 14 / 28 / 41 |
+| 500 | 99.45 | 127 | 35 / 63 / 79 |
+| 1000 | 99.60 | 90 | 69 / 104 / 131 |
+| 2000 | 99.76 | 58 | 139 / 209 / 266 |
+
+A wider beam closes only part of the gap and costs more than the exact solver does at the median.
 
 - Hill numbers (each film's minutes split across its genres) do not change the picture: exact, annealing and
-  genetic tie (their order flips between seeds), then beam, knapsack, greedy at every order.
-- The exact solver gets slower with the budget. 10 seed sets each: about 1 ms at 3 h, max 64 ms at 9 h,
-  max 669 ms at 12 h (the app slider's top). The worst case is exponential.
+  genetic are close (within 0.1 genre), then beam, knapsack, greedy: the same ranking at orders 0, 1 and 2.
+- The exact solver gets slower with the budget. 10 seed sets each: (sqrt(votes) seed sets) about 1 ms at 3 h,
+  max 64 ms at 9 h, max 669 ms at 12 h (the app slider's top). The worst case is exponential.
 
-### Pacing ("reaction kinetics"), beam playlists with 3+ films (about 3 films each)
+### Pacing ("reaction kinetics"), the 391 of 400 beam playlists with 3+ films (about 3 films each)
 
 Intensity = (tense + dark + 1 - light) / 3, min-max scaled inside each playlist. Target: 0 at the start,
 1 at 70% of the night, 0.3 at the end. Error = RMSE (lower is better). Both were fixed before the run.
 
 | order | seed 0 | seed 1 |
 |---|---|---|
-| current rule (`_arc`) | .525 | .519 |
-| average of all orders (random) | .461 | .456 |
-| best order for the target | .263 | .244 |
+| current rule (`_arc`) | .538 | .524 |
+| average of all orders (random) | .460 | .461 |
+| best order for the target | .256 | .257 |
 
 The best order wins by construction. The finding is only that `_arc` does not follow this curve (it was not
 designed to: it puts the best-scoring film in the middle). **Whether users prefer either order is untestable here.**
@@ -57,6 +75,10 @@ Keyboard substitution matrix; shortlist, filters and bonuses unchanged. Weights 
 | edit distance (current) | 1 | .823 | .917 | .863 | 6.1 / 6.1 |
 | Smith-Waterman | 1 | .822 | .921 | .865 | 16.6 / 16.4 |
 | SW + transpositions | 1 | .830 | .926 | .871 | 30.8 / 45.6 |
+
+SW + transpositions **fails** the < 20 ms limit on seed 1 (30.8 and 45.6 ms). Plain SW passes at about 16 ms, but
+its gain is negligible. The baseline here (.830/.823 hit@1, .923/.917 hit@5) is slightly above the .81-.82 and
+.90-.91 quoted earlier.
 
 Gains are under 0.01 MRR, come mostly from no_space and word_order, and cost 3x or more in latency.
 The eval's keyboard typos use a neighbour map like the substitution matrix, so part of any gain is circular.
@@ -79,7 +101,8 @@ Differences are against ignoring the dislike, with 95% bootstrap intervals.
 | cut if dislike sim > 0.3 | 1 | .0239 | .540 | +.0000 [+.0000, +.0000] | +.0015 [+.0011, +.0020] |
 | control: subtract a random film | 1 | .0240 | .538 | +.0001 [-.0000, +.0003] | -.0004 [-.0028, +.0018] |
 
-The dislike carries a small real signal (AUC up, random control flat) but does not improve the top 10.
+The dislike carries a small real signal (AUC up, random control flat). There is **no top-10 benefit**: the NDCG
+changes are the same size as the random control's, i.e. noise level.
 Lambda 0.1 was the smallest value offered.
 
 ## Idea 7 (operations research)
@@ -89,9 +112,10 @@ knapsack over the currently penalised scores is a valid upper bound. Checked aga
 
 ## Recommendation
 
-- **Playlist:** replacing beam with the exact solver is the only change worth considering: optimal instead of
-  99.35% on average (beam misses it in 40% of runs), for a few ms at 6 h. The gain is small. If adopted, start it
-  from the beam's answer and cap its time, because of long budgets. Do not use the genetic algorithm or annealing.
+- **Playlist:** replacing beam with the exact solver is the only change worth considering: optimal (within the
+  pool) instead of 99.05% on average, where beam misses in 47% of runs. The gain is small and the cost is latency
+  (p95 25-130 ms at 6 h depending on load, max 614 ms) with an exponential worst case. It should get a time cap
+  and the beam's answer as fallback. A wider beam, the genetic algorithm and annealing are not worth it.
 - **Search:** keep the current edit distance.
 - **Less like this:** nothing to replace (the app has no dislike input). If one is added, a small subtraction
   is defensible for pushing down similar dislikes, not for better top picks.
@@ -102,6 +126,6 @@ knapsack over the currently penalised scores is a valid upper bound. Checked aga
 Tested: genetic algorithm, simulated annealing, exact solver, Hill numbers 0-2, arc-fit error, Smith-Waterman
 with and without transpositions, subtract and threshold forms of negative selection with a random control.
 
-Untested: user preference of any kind; reproduction of the original playlist benchmark; playlist solvers at
+Untested: user preference of any kind; starting the exact solver from the beam's answer and capping its time; playlist solvers at
 budgets other than 6 h (only exact-solver timing), with mood or platform filters; GA/annealing tuning (one setting
 each, one random run per seed set); lambda below 0.1; embedding similarity for dislikes; real user search queries.
