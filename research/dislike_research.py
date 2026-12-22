@@ -4,7 +4,6 @@
 
 Per user: one liked seed (rated >= 4), one disliked film (<= 2), targets = the other liked films.
 """
-import re
 import sys
 
 import numpy as np
