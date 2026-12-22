@@ -99,3 +99,9 @@ def test_provider_error_with_odd_json_attribute_never_raises(tmp_path, monkeypat
     monkeypatch.setattr(tr, 'CACHE', tmp_path / 'translations.parquet')
     monkeypatch.setattr(tr, '_translate', boom)
     assert tr.to_english(['Hola, ¿cómo estás?'], ['es']) == ['Hola, ¿cómo estás?']
+
+
+def test_langdetect_names_the_language_of_sentences_only():
+    assert translate.detect_lang('¡Ay, mi madre!') == 'es'  # short: the clues (langdetect says so)
+    assert translate.detect_lang('Un uomo torna nel suo paese e scopre che la famiglia del fratello è sparita.') == 'it'
+    assert translate.detect_lang('15 Minute Ocean Meditation') == 'en'  # langdetect alone: not English

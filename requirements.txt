@@ -7,3 +7,4 @@ scikit-learn>=1.4
 pyarrow>=14
 requests>=2.31
 translate>=3.8
+langdetect>=1.0.9
