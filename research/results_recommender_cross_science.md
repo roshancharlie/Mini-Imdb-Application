@@ -7,7 +7,9 @@ top 10 with fewer than 1,000 IMDb votes (films with no IMDb match count as 0 vot
 
 The baseline as briefed (description, genres, "Movie", cast, country) scores 0.335, not the earlier 0.370. Adding age
 rating and director names reproduces counts 0.233 (earlier 0.232) and hybrid 0.248 (0.249); with the year bonus it
-is 0.363 (0.370, inside its interval). That version is the baseline here.
+is 0.363 (0.370, inside its interval). That version is the baseline here. It was found by trying field
+variants until counts and hybrid matched; the brief does not list those two fields, so the original recipe should be
+confirmed. The old app's 0.182 was not rerun.
 
 6431 matched films, 1758 queries (879 tune, 879 held out); 202 films without IMDb votes.
 
@@ -82,13 +84,18 @@ is 0.363 (0.370, inside its interval). That version is the baseline here.
 - Tanimoto (chemistry): +0.006 on the baseline, -0.022 on the shipped config; binary word sets throw away its field
   weights.
 - Diffusion (physics): small accuracy gain (+0.008, +0.009) but fewer genres. No setting reached even +0.25 genres,
-  so Zhou et al.'s diversity-accuracy claim did not hold on this content-only item graph. DPP/MMR buys diversity.
+  so it did not improve within-list genre diversity on this content-only item graph. Zhou et al. also look at
+  differences between users' lists and novelty, not measured here. The best k (30) is the edge of the grid. DPP/MMR
+  buys genre diversity.
 - Gravity (popularity mass): by far the largest nDCG gain (tuned a = 0.4; larger a, up to 2.0 in a side check, is
-  worse on the tuning half), but long-tail share falls from 10.5% to 0.1%. Co-likes reward popular films (they have
-  more fans and pass the 5-shared-fans cutoff more often), so much of this is likely the metric, not better
-  "similar films". Genre diversity does not suffer.
+  worse on the tuning half; the script's grid was widened to 1.2 after the run that made these
+  tables, and the pick stayed 0.4), but long-tail share falls from 10.5% to 0.1%. Co-likes reward popular films (they have
+  more fans and pass the 5-shared-fans cutoff more often; popularity alone, with no content, scores 0.312 against
+  0.248 for the content hybrid without the year bonus), so much of this is likely the metric, not better "similar
+  films". Genre diversity does not suffer.
 - Clade sibling bonus (phylogenetics): +0.003 at most; not worth a tree.
-- Boltzmann "surprise me": costs more accuracy per extra genre than the DPP/MMR re-rank the app already has.
+- Boltzmann "surprise me": a worse way to add genres than the DPP/MMR re-rank, but unlike it gives a different list
+  on each click. T = 0.25 to 0.5 costs 0.003 to 0.020 nDCG; T = 1.0 costs about 0.05.
 - IDF surprisal (information theory): clearly less accurate, though more genres.
 
 ## Tested / untested
@@ -96,13 +103,13 @@ is 0.363 (0.370, inside its interval). That version is the baseline here.
 Tested: all seven ideas, on the baseline and on the shipped config.
 
 Untested: TV shows and mixed lists (MovieLens has none); combinations (for example diffusion then DPP, or a small
-popularity term with diversity); real user judgement; whether surprise mode feels good; latency in the app; diffusion
-on a graph that includes shows. About 30 comparisons per table and no multiple-testing correction, so treat gains
+popularity term with diversity); real user judgement; whether surprise mode feels good or how much its list changes between clicks; latency in the app; diffusion
+on a graph that includes shows. About 20 non-baseline rows per table and no multiple-testing correction, so treat gains
 near 0.003 as noise. One tuning/held-out split.
 
 ## Recommendation
 
 Add nothing to the app's default ranking. Diffusion's +0.009 costs 0.6 effective genres and a stored graph. A small
 popularity term (a = 0.02 to 0.05: +0.02 to +0.05) is defensible only as a visible "prefer well-known films" control,
-and overlaps the existing `quality_w`; do not ship the tuned a = 0.4. For "surprise me", raise DPP strength instead
-of sampling.
+and may overlap the existing `quality_w`; do not ship the tuned a = 0.4. For more genre
+variety raise DPP strength; if the app wants a "surprise me" button, sample at T = 0.25 to 0.5.
