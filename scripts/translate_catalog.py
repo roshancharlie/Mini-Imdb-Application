@@ -15,11 +15,12 @@ from mini_imdb.data.catalog import ROOT, load_catalog
 
 OUT = ROOT / 'data' / 'catalog_en.parquet'
 # Picked by hand from the titles with non-ASCII letters: only those where a literal translation helps a reader.
-# Personal names, brands, obvious cognates ('Héroes') and titles with an English half are left out.
+# Personal names, brands, obvious cognates ('Héroes') and titles with an English half are left out,
+# as are five where MyMemory answered badly (اشتباك, الف مبروك, 마녀사냥, La Última Fiesta, Kaçak).
 TITLES = {lang: titles.split('; ') for lang, titles in {
     'es': '7 años; Como caído del cielo; Cómo Sobrevivir Soltero; Diablo Guardián; Dueños del paraíso; '
           'El final del paraíso; El límite infinito; El patrón, radiografía de un crimen; El señor de los Cielos; '
-          'El último testigo; Enemigo íntimo; La mansión de los horrores; La Última Fiesta; '
+          'El último testigo; Enemigo íntimo; La mansión de los horrores; '
           'Lo más sencillo es complicarlo todo; Lo que la vida me robó; Los Niños Héroes de Chapultepec; '
           'Los sonámbulos; Luis, el sabio del éxito; Mar de Plástico; Ni de coña; Pablo Escobar, el patrón del mal; '
           'Pasión Que Redime; Pasión de Gavilanes; Pequeñas Victorias; Perú: Tesoro escondido; Quién te cantará; '
@@ -34,10 +35,10 @@ TITLES = {lang: titles.split('; ') for lang, titles in {
     'de': '3 Türken & ein Baby',
     'sv': 'Jag älskar dig: En skilsmässokomedi',
     'is': 'Ég man þig',
-    'ar': 'اشتباك; الف مبروك; دفعة القاهرة',
+    'ar': 'دفعة القاهرة',
     'ja': '忍者ハットリくん',
     'zh': 'Broker - 心跳源计划; 海的儿子',
-    'ko': '마녀사냥; 반드시 잡는다; 최강전사 미니특공대 : 영웅의 탄생',
+    'ko': '반드시 잡는다; 최강전사 미니특공대 : 영웅의 탄생',
 }.items()}
 
 
