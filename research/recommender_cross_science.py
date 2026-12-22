@@ -250,6 +250,16 @@ def run(title, data, counts, emb, cand_cat, emb_w=0.35, year_w=0.2, tau=10):
     table.scores('5 sibling bonus (number of clades, bonus)',
                  best(data, list(itertools.product(clades, (0.01, 0.02, 0.05, 0.1, 0.2))), sibling), sibling)
 
+    pool = pools[:, test]                                                       # 6 Boltzmann sampling
+    energy = np.take_along_axis(S[:, test], pool, 0)
+    for temp in (0.25, 0.5, 1.0):
+        runs = []
+        for seed_no in range(5):
+            noise = np.random.default_rng(seed_no).gumbel(size=energy.shape)
+            key = energy / (temp * energy.std(0)) + noise      # Gumbel top-k = softmax without replacement
+            runs.append(data.measures(np.take_along_axis(pool, np.argsort(-key, axis=0)[:K], 0)))
+        table.row(f'6 surprise me, T = {temp} x score spread, top-50 pool, 5 seeds', np.mean(runs, axis=0))
+
     return table.base[0]
 
 
