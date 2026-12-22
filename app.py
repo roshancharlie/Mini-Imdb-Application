@@ -84,7 +84,8 @@ def show_title(i, diversity, type_filter, platforms):
         recs_md = card_list(recs)
     except (ImportError, FileNotFoundError):
         recs_md = MISSING.format(what='The recommender index', cmd='python scripts/build_index.py')
-    return details, tmdb.poster_url(r.title, int(r.year)), recs_md
+    url = tmdb.poster_url(r.title, int(r.year))
+    return details, gr.Image(value=url, visible=bool(url)), recs_md
 
 
 def title_reviews(i) -> list[str]:
@@ -130,7 +131,7 @@ def acclaimed_table(type_filter, genre, decade, platform, hidden):
         return pd.DataFrame({'note': [MISSING.format(what='Ratings', cmd='python scripts/download_data.py imdb')]})
     df.insert(3, 'type', df['id'].map(catalog()['type']))
     df['platforms'] = df['platforms'].map(', '.join)
-    return df.drop(columns=['id'])
+    return df.drop(columns=['id']).round({'score': 3})
 
 
 def best_watches_md(hidden, type_filter, platforms, *picks):
@@ -194,7 +195,7 @@ def seed_picker(lbl):
 
 
 with gr.Blocks(title='Mini IMDb') as demo:
-    gr.Markdown('# 🎬 Mini IMDb\nSearch 19,680 movies and shows on Netflix, Prime Video and Disney+.')
+    gr.Markdown(f'# 🎬 Mini IMDb\nSearch {len(catalog()):,} movies and shows on Netflix, Prime Video and Disney+.')
     with gr.Tab('Search'):
         with gr.Row():
             query = gr.Dropdown(label='Title', choices=[], filterable=True, scale=3, info='Start typing; typos are fine')
@@ -203,7 +204,7 @@ with gr.Blocks(title='Mini IMDb') as demo:
             plat_f = gr.CheckboxGroup(PLATFORMS, label='Only on (optional)')
             diversity = gr.Slider(0, 0.5, value=DIVERSITY, step=0.05, label='More variety in "You may also like"')
         with gr.Row():
-            poster = gr.Image(label='Poster', height=360, scale=1, show_label=False)
+            poster = gr.Image(label='Poster', height=360, scale=1, show_label=False, visible=False)
             details = gr.Markdown(scale=3)
         gr.Markdown('### You may also like')
         recs = gr.Markdown()
