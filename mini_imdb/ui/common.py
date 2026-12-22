@@ -1,0 +1,67 @@
+"""Cached data loaders and the pieces several tabs share."""
+from functools import lru_cache
+
+import gradio as gr
+import pandas as pd
+
+from mini_imdb.data.catalog import load_catalog
+
+
+PLATFORMS = ['Netflix', 'Prime Video', 'Disney+']
+TYPES = ['All', 'Movie', 'TV Show']
+MISSING = '⚠️ {what} is not built yet. Run `{cmd}` (see README).'
+
+
+@lru_cache(maxsize=1)
+def catalog() -> pd.DataFrame:
+    return load_catalog().set_index('id', drop=False)
+
+
+@lru_cache(maxsize=1)
+def search_index():
+    from mini_imdb.search.autocomplete import TitleIndex
+    return TitleIndex()
+
+
+@lru_cache(maxsize=1)
+def recommender():
+    from mini_imdb.recommend.similar import Recommender
+    return Recommender.load()
+
+
+@lru_cache(maxsize=1)
+def ratings() -> pd.DataFrame:
+    try:
+        from mini_imdb.data.ratings import load_ratings
+        return load_ratings().set_index('id')
+    except (ImportError, FileNotFoundError):
+        return pd.DataFrame(columns=['imdb_rating', 'num_votes'])
+
+
+def types_arg(t):
+    return None if t == 'All' else [t]
+
+
+def rating_text(i: str) -> str:
+    if i in ratings().index:
+        r = ratings().loc[i]
+        return f"⭐ {r.imdb_rating:.1f} ({int(r.num_votes):,} votes)"
+    return ''
+
+
+def suggest(data: gr.KeyUpData, type_filter='All'):
+    """Autocomplete: refresh the dropdown's choices on every keystroke."""
+    hits = search_index().suggest(data.input_value, limit=10, types=types_arg(type_filter))
+    return gr.Dropdown(choices=[(lab, i) for i, lab in hits])
+
+
+def card_list(rows) -> str:
+    """rows: (id, score, reason). Markdown list with where-to-watch and rating."""
+    if not rows:
+        return '_Nothing matched these filters._'
+    out = []
+    for n, (i, _, reason) in enumerate(rows, 1):
+        r = catalog().loc[i]
+        out.append(f"**{n}. {r.title}** ({r.year}) · {r.type} · {', '.join(r.platforms)} {rating_text(i)}  \n"
+                   f"<small>{', '.join(r.genres)} — {reason}</small>")
+    return '\n\n'.join(out)
