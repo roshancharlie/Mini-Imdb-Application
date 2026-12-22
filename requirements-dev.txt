@@ -6,5 +6,6 @@ mwparserfromhell>=0.6      # Wikipedia infobox/section parsing
 huggingface_hub>=0.24
 datasets>=2.19             # build_hf_dataset.py
 nltk>=3.8                  # eval baseline (old VADER pipeline)
+networkx>=3.0              # build_niches.py
 transformers>=4.44         # train_sentiment.py teacher labels
 torch>=2.2                 # train_sentiment.py, build_index.py
