@@ -8,11 +8,11 @@ Search, recommendations and review analysis for **19,679 movies and TV shows** o
 
 | Tab | What it does |
 |---|---|
-| **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side. |
+| **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. |
 | **Critically acclaimed** | Top titles by IMDb weighted rating, ranked within movies or shows, with filters for genre, decade and platform, plus a **hidden gems** mode (great but little-known). |
 | **Best watches for you** | Pick 1–3 titles you liked and get 10 picks matched to them, with a hint of quality. Filter by type, by the services you have, or by hidden gems. |
 | **Weekend playlist** | Pick films you liked and how many hours you have. The app fills the time with films ordered opener → main → closer, with a spread of genres and an optional mood. |
-| **Review analyzer** | Paste reviews and see positive/negative for each, with sentiment per aspect (acting, story, visuals, music, pacing). |
+| **Review analyzer** | Pick a movie or series (typos fine) to analyse its reviews, or paste your own. Each review gets positive or negative plus sentiment per aspect (acting, story, visuals, music, pacing). Rotten Tomatoes and Metacritic scores quoted on Wikipedia are shown apart, as facts rather than opinions. |
 
 The app needs no API key: critics' reviews and images come from Wikipedia.
 
@@ -24,7 +24,8 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 - **Acclaim** (`mini_imdb/recommend/quality.py`): IMDb weighted rating `v/(v+m)·R + m/(v+m)·C`, as a percentile within movies or within shows, since shows rate about a point higher.
 - **Autocomplete** (`mini_imdb/search/autocomplete.py`): TF-IDF character n-grams pick 500 candidates, then an edit-distance re-rank orders them.
 - **Playlist** (`mini_imdb/recommend/playlist.py`): beam search over films that fit the time budget, with a penalty for repeated genres.
-- **Sentiment** (`mini_imdb/reviews/sentiment.py`): TF-IDF (1–2-grams) and logistic regression stored as a 2 MB numpy file. It predicts in under 1 ms with no torch at runtime. `scripts/train_sentiment.py` distils two transformer teachers into it.
+- **Sentiment** (`mini_imdb/reviews/sentiment.py`): TF-IDF (1–2-grams) and logistic regression stored as a 1 MB numpy file. It predicts in under 1 ms with no torch at runtime. `scripts/train_sentiment.py` trains it on IMDb and SST-2 labels plus soft labels from two transformer teachers (RoBERTa-IMDb for whole reviews, DistilBERT-SST-2 for sentences).
+- **Reviews** (`mini_imdb/data/wikipage.py`, `mini_imdb/reviews/store.py`): for a picked title, the app fetches its Wikipedia article with no key, keeps the sentences under Reception or Critical response (skipping box office and awards), and separates aggregator scores from opinions. It also adds IMDb user reviews from the Stanford set, which covers 845 catalogue titles.
 - **Translation** (`mini_imdb/data/translate.py`): non-English titles and descriptions are translated to English with [MyMemory](https://mymemory.translated.net) through the `translate` package, and cached on disk.
 - **Open dataset** (`scripts/build_hf_dataset.py`): catalogue plus Wikidata (CC0) and Wikipedia (CC BY-SA) fields and embeddings, built locally as a Hugging Face dataset. Nothing is uploaded unless you run `push_hf_dataset.py` yourself.
 
@@ -44,16 +45,19 @@ Ground truth comes from MovieLens 32M users who rated both films 4 or higher (co
 
 Caveat: much of the gain comes from the year bonus (−0.091 without it). Part of that may be MovieLens users liking films from their own era rather than real similarity. A check limited to users who rated films spanning 20+ release years still found +0.090, but it keeps 90% of users, so it's weak evidence. TV shows aren't evaluated, because MovieLens has none.
 
-### Sentiment, IMDb test reviews (2 × 1,000)
+### Sentiment
 
-| Model | Accuracy | Latency |
-|---|---|---|
-| Old app (VADER after stop-word removal, which deletes "not") | 0.68–0.70 | — |
-| BERT-tiny SST-2 | 0.81 | — |
-| DistilBERT SST-2 | 0.89 | 195 ms |
-| **TF-IDF + logistic regression (shipped, 2 MB)** | **0.91** | 0.45 ms |
+Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (872 short sentences), from `eval/results_sentiment.md`:
 
-The distilled version and its own evaluation are written to `eval/results_sentiment.md` by `python -m eval.eval_sentiment`.
+| Model | IMDb reviews | SST-2 sentences | Speed |
+|---|---|---|---|
+| Old app (VADER after stop-word removal, which deletes "not") | 0.68–0.70* | — | — |
+| TF-IDF + LR on IMDb labels only | 0.904 | 0.776 | — |
+| **Shipped: + SST-2 labels + distilled teachers (1 MB)** | **0.894** | **0.848** | 0.23 ms per review |
+| Teacher: RoBERTa-IMDb | 0.944 | 0.877 | GPU |
+| Teacher: DistilBERT-SST-2 | 0.890 | 0.911 | GPU |
+
+*on 2 × 1,000 test reviews. The shipped model was chosen on held-out training data with long and short text weighted equally, since the app analyses whole reviews and single critic sentences. It gives up about 1 point on long reviews for 7 points on sentences. Distillation adds about 3 points on sentences over the same setup without teachers, and nothing on long reviews.
 
 ### Other checks
 
@@ -129,7 +133,7 @@ notebooks/              the original 2023 notebooks
 | [IMDb non-commercial datasets](https://developer.imdb.com/non-commercial-datasets/) | ratings, votes | personal and non-commercial use only. Downloaded, never committed |
 | [MovieLens 32M](https://grouplens.org/datasets/movielens/) | evaluation only | research use. Downloaded, never committed |
 | [Stanford Large Movie Review Dataset](https://ai.stanford.edu/~amaas/data/sentiment/) | sentiment training and offline reviews | research use. Downloaded, never committed |
-| [Wikidata](https://www.wikidata.org) / [Wikipedia](https://www.wikipedia.org) | open dataset fields | CC0 / CC BY-SA |
+| [Wikidata](https://www.wikidata.org) / [Wikipedia](https://www.wikipedia.org) | dataset fields; critics' reception and images in the app (linked to the article) | CC0 / CC BY-SA 4.0; only free-licence images are shown |
 | [MyMemory](https://mymemory.translated.net) | translations | free anonymous tier |
 
 The app does not scrape IMDb.
