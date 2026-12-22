@@ -210,7 +210,8 @@ with gr.Blocks(title='Mini IMDb') as demo:
             with gr.Column():
                 gr.Markdown('#### 👎 Top critical reviews')
                 neg_reviews = gr.Markdown()
-        query.key_up(suggest, [type_f], query)
+        # always_last: only the newest keystroke is answered, so stale replies can't pile up and undo a pick
+        query.key_up(suggest, [type_f], query, trigger_mode='always_last', show_progress='hidden')
         for ev in (query.change, diversity.release, type_f.change, plat_f.change):
             ev(show_title, [query, diversity, type_f, plat_f], [details, poster, recs])
         query.change(review_columns, query, [pos_reviews, neg_reviews])
