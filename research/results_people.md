@@ -62,3 +62,51 @@ Control: a film of B's industry, within 5 years, within 1.5x as many fans, shari
 | Bollywood -> Hollywood | 16 | 8 | underpowered | | | |
 
 Reading: a film from another industry that shares a person is liked 1.23x as often as its matched control (a small absolute step, 4.9% to 6.1%). This is an association, not the effect of showing it to someone. MovieLens has too few Indian-film fans to test Bollywood or South bridges.
+
+## Wikidata cast and director coverage (`people_coverage.py`)
+
+Movies, documentaries excluded. Yardstick: the catalogue's billed names, matched on Wikidata label or alias (spelling differences count as misses). Industry comes from Wikidata original language and origin, so the per-industry rows are "given matched"; "Unknown" has no language statement.
+
+All matched films
+
+| industry | films | any cast | cast per film (median) | billed top-3 found | billed cast found | director found |
+|---|---|---|---|---|---|---|
+| Hollywood | 4283 | 87% | 9 | 77% | 68% | 93% |
+| Other language | 1240 | 81% | 5 | 58% | 47% | 86% |
+| Bollywood | 725 | 88% | 4 | 69% | 45% | 86% |
+| Unknown | 555 | 33% | 0 | 20% | 15% | 70% |
+| Other English | 493 | 76% | 4 | 56% | 46% | 89% |
+| British | 319 | 83% | 6 | 70% | 63% | 92% |
+| Tamil | 307 | 81% | 1 | 40% | 31% | 71% |
+| Other Indian | 129 | 82% | 2 | 47% | 31% | 70% |
+| Telugu | 103 | 59% | 1 | 39% | 36% | 55% |
+| Korean | 65 | 86% | 4 | 50% | 41% | 55% |
+| Malayalam | 53 | 91% | 9 | 67% | 57% | 60% |
+| Kannada | 20 | 45% | 0 | 17% | 13% | 51% |
+
+Only films matched without people agreeing (title+year): the unbiased sample
+
+| industry | films | any cast | cast per film (median) | billed top-3 found | billed cast found | director found |
+|---|---|---|---|---|---|---|
+| Hollywood | 223 | 55% | 1 | 46% | 40% | 63% |
+| Other language | 124 | 61% | 2 | 39% | 32% | 59% |
+| Unknown | 119 | 8% | 0 | 5% | 4% | 25% |
+| Tamil | 48 | 65% | 1 | 26% | 21% | 46% |
+| Telugu | 43 | 26% | 0 | 17% | 16% | 21% |
+| Bollywood | 40 | 48% | 0 | 34% | 19% | 45% |
+| Other English | 35 | 29% | 0 | 18% | 17% | 44% |
+| British | 30 | 60% | 7 | 60% | 60% | 68% |
+| Korean | 20 | 60% | 1 | 3% | 2% | 10% |
+| Other Indian | 15 | 40% | 0 | 20% | 19% | 29% |
+| Malayalam | 9 | 56% | 1 | 30% | 22% | 33% |
+| Kannada | 6 | 33% | 0 | 28% | 23% | 33% |
+
+| catalogue country (first) | movies | matched to Wikidata |
+|---|---|---|
+| India | 1122 | 84% |
+| United States | 3354 | 84% |
+| United Kingdom | 445 | 78% |
+| South Korea | 46 | 89% |
+| (none) | 7757 | 45% |
+
+Reading: Indian and especially South Indian films have far thinner Wikidata cast than Hollywood (Tamil: median 1 cast statement, 40% of billed top-3; Hollywood 9 and 77%). A Wikidata-only filmography will silently miss films. Union it with the catalogue's own cast and director names. Films matched with people agreeing are selected for having cast data, which is why the second table is much lower.

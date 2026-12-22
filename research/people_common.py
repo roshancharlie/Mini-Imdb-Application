@@ -49,7 +49,8 @@ def credits() -> pd.DataFrame:
     rows = wikidata.by_items(set(matched().wikidata_id),
                              'VALUES (?p ?role) { (wdt:P57 "d") (wdt:P161 "c") (wdt:P725 "v") (wdt:P495 "o") } '
                              '?i ?p ?who.')
-    return pd.DataFrame(rows).rename(columns={'i': 'item'})[['item', 'role', 'who']].drop_duplicates()
+    df = pd.DataFrame(rows).rename(columns={'i': 'item'})[['item', 'role', 'who']].drop_duplicates()
+    return df[df.who.str.startswith('Q')]  # "unknown value" statements come back as genid URLs
 
 
 def titles() -> pd.DataFrame:
