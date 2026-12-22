@@ -10,10 +10,10 @@ from functools import lru_cache
 import pandas as pd
 import requests
 
+from mini_imdb.data import wiki
 from mini_imdb.data.catalog import ROOT, norm_title
 
 API = 'https://en.wikipedia.org/w/api.php'
-HEADERS = {'User-Agent': 'mini-imdb/2.0 (portfolio project)'}
 MAPPING = ROOT / 'data' / 'wikidata.parquet'  # id -> wikipedia_title, from `python -m mini_imdb.data.wikidata`
 HEADING = re.compile(r'^(=+) (.+?) =+$')
 RECEPTION = re.compile(r'(critical )?(reception|response)|critical reaction|reviews', re.I)
@@ -23,13 +23,7 @@ NOT_OPINION = re.compile(r'box office|viewership|ratings|accolades|awards|home m
 
 def _query(**params) -> dict:
     params = {'action': 'query', 'format': 'json', 'formatversion': 2, 'redirects': 1, **params}
-    for attempt in range(3):
-        r = requests.get(API, params=params, headers=HEADERS, timeout=8)
-        if r.status_code != 429:
-            break
-        time.sleep(min(float(r.headers.get('retry-after', 1) or 1), 5) * (attempt + 1))  # Wikipedia asks for a pause
-    r.raise_for_status()
-    return r.json().get('query', {})
+    return wiki.get_json(API, params, time.monotonic() + 8).get('query', {})  # 429, 5xx and timeouts are retried
 
 
 @lru_cache(maxsize=1)
