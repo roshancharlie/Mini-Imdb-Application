@@ -27,6 +27,7 @@ TEACHERS = {'reviews': ('aychang/roberta-base-imdb', 'FacebookAI/roberta-base', 
             'sentences': ('distilbert/distilbert-base-uncased-finetuned-sst-2-english',) * 2 + (14,)}
 CHUNK = {'reviews': 512, 'sentences': 4096}
 SENTENCES = 120_000
+PLAIN = 'gold only (IMDb train)'
 
 
 def hf(repo: str, file: str) -> pd.DataFrame:
@@ -145,10 +146,8 @@ def trigrams(text: str) -> set[tuple]:
     return set(zip(w, w[1:], w[2:]))
 
 
-def main():
-    soft = {kind: label(kind, texts) for kind, texts in pools().items()}
-    test = {'imdb_test': imdb('test'), 'sst2_val': sst2('validation')}
-    teachers = teacher_accuracy(test)
+def build_variants(soft: dict[str, pd.DataFrame]) -> tuple[dict, tuple[pd.DataFrame, pd.DataFrame]]:
+    """(variants to compare, the two dev sets), from gold rows and the teacher-labelled pools."""
     gold = imdb('train').sample(frac=1, random_state=0).reset_index(drop=True)
     short = sst2('train')[['text', 'label']].sample(frac=1, random_state=0)
     dev, train = gold.iloc[:5000], gold.iloc[5000:]
@@ -160,18 +159,23 @@ def main():
     print(f'SST-2 train rows kept: {len(short_train)} of {len(short) - 3000}', flush=True)
 
     both = pd.concat([soft['reviews'], soft['sentences']])
-    plain, extra = 'gold only (IMDb train)', 'gold + SST-2 train, no teacher'
+    extra = 'gold + SST-2 train, no teacher'
     # name: (gold rows for tuning, gold rows for the final fit, soft rows, same setup without a teacher)
     mixed = (pd.concat([train, short_train]), pd.concat([gold, short_train]))
     variants = {
-        plain: (train, gold, None, plain),
-        'gold + distilled reviews': (train, gold, soft['reviews'], plain),
-        'gold + distilled sentences': (train, gold, soft['sentences'], plain),
-        'gold + distilled both': (train, gold, both, plain),
-        'distilled only': (train.iloc[:0], train.iloc[:0], both, plain),
+        PLAIN: (train, gold, None, PLAIN),
+        'gold + distilled reviews': (train, gold, soft['reviews'], PLAIN),
+        'gold + distilled sentences': (train, gold, soft['sentences'], PLAIN),
+        'gold + distilled both': (train, gold, both, PLAIN),
+        'distilled only': (train.iloc[:0], train.iloc[:0], both, PLAIN),
         extra: (*mixed, None, extra),
         'gold + SST-2 train + distilled both': (*mixed, both, extra),
     }
+    return variants, (dev, short_dev)
+
+
+def train_variants(variants: dict, dev_sets, test: dict) -> tuple[dict, dict, dict]:
+    """Tune C and alpha on dev, refit on all gold rows: (results, per-example correctness, (vectorizer, model))."""
     results, correct, models = {}, {}, {}
     for name, (tune_gold, full_gold, pool, _) in variants.items():
         vec = vectorize(tune_gold, pool)
@@ -180,7 +184,7 @@ def main():
             for alpha in ((0.1, 0.5, 1.5) if pool is not None and len(tune_gold) else (1,)):
                 m = fit(vec, tune_gold, pool, C, alpha)
                 # long and short text count equally: users paste both
-                scores[C, alpha] = np.mean([m.score(vec.transform(d.text), d.label) for d in (dev, short_dev)])
+                scores[C, alpha] = np.mean([m.score(vec.transform(d.text), d.label) for d in dev_sets])
         C, alpha = max(scores, key=scores.get)
         vec = vectorize(full_gold, pool)
         models[name] = vec, fit(vec, full_gold, pool, C, alpha)
@@ -188,18 +192,23 @@ def main():
         results[name] = {'C': C, 'alpha': alpha, 'dev': float(scores[C, alpha]),
                          **{k: float(c.mean()) for k, c in correct[name].items()}}
         print(name, results[name], flush=True)
+    return results, correct, models
 
+
+def add_intervals(variants: dict, results: dict, correct: dict, test: dict):
+    """Add to each result its paired interval against the same setup without a teacher."""
     for name, r in results.items():
         base = variants[name][3]
         r['baseline'] = base
         for k in test:
             r[f'{k}_ci'] = boot_diff(correct[name][k], correct[base][k])
 
-    best = max(variants, key=lambda n: results[n]['dev'])  # chosen on dev only, never on test
+
+def seed_runs(variants: dict, results: dict, best: str, test: dict) -> dict:
     # 2 seeds: refit on a different random 80% of the gold rows and of the labelled pool
     distilled = max((n for n in list(variants)[1:4]), key=lambda n: results[n]['dev'])
     seeds = {}
-    for name in dict.fromkeys([plain, distilled, 'distilled only', best]):
+    for name in dict.fromkeys([PLAIN, distilled, 'distilled only', best]):
         _, full_gold, pool, _ = variants[name]
         for seed in (1, 2):
             g = full_gold.sample(frac=0.8, random_state=seed)
@@ -209,15 +218,29 @@ def main():
             seeds.setdefault(name, []).append(
                 {k: float(m.score(vec.transform(v.text), v.label)) for k, v in test.items()})
         print('seeds', name, seeds[name], flush=True)
+    return seeds
 
+
+def export(vec: TfidfVectorizer, m: LogisticRegression, report: dict):
+    """The model as plain arrays, and the training report next to it."""
     MODELS.mkdir(parents=True, exist_ok=True)
-    vec, m = models[best]
     np.savez_compressed(MODELS / 'sentiment.npz', terms=np.array(vec.get_feature_names_out().tolist()),
                         idf=vec.idf_.astype(np.float32), coef=m.coef_[0].astype(np.float32),
                         intercept=np.float64(m.intercept_[0]))
-    (MODELS / 'sentiment_train.json').write_text(json.dumps(
-        {'shipped': best, 'labelled': {k: len(v) for k, v in soft.items()}, 'teachers': teachers,
-         'variants': results, 'seeds_80pct': seeds}, indent=1))
+    (MODELS / 'sentiment_train.json').write_text(json.dumps(report, indent=1))
+
+
+def main():
+    soft = {kind: label(kind, texts) for kind, texts in pools().items()}
+    test = {'imdb_test': imdb('test'), 'sst2_val': sst2('validation')}
+    teachers = teacher_accuracy(test)
+    variants, dev_sets = build_variants(soft)
+    results, correct, models = train_variants(variants, dev_sets, test)
+    add_intervals(variants, results, correct, test)
+    best = max(variants, key=lambda n: results[n]['dev'])  # chosen on dev only, never on test
+    seeds = seed_runs(variants, results, best, test)
+    export(*models[best], {'shipped': best, 'labelled': {k: len(v) for k, v in soft.items()}, 'teachers': teachers,
+                           'variants': results, 'seeds_80pct': seeds})
     print('shipped:', best)
 
 
