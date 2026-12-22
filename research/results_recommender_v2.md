@@ -80,3 +80,6 @@ Per language (all queries; the bonus uses the split-0 weight):
 | cast channel (platform names) w 0.2 | 4640 | 1648 | 0.407 | 0.417 | +0.010 [+0.007, +0.012] | +0.006 |
 | same Wikidata language w 0.1 | 5251 | 1733 | 0.397 | 0.412 | +0.015 [+0.013, +0.017] | +0.014 |
 
+
+> PARTIAL (saved on low battery): plot controls (section 2), weighting (section 4) may be incomplete or missing; hubness (6), the combination and the written conclusions are not done. Coordinator context: the plot gain itself is in research/results_niches.md on feature/niches. Resume: bash <cache>/run.sh plot  and  bash <cache>/run.sh weighting hubness (cache: /c/Users/Rosha/AppData/Local/Temp/claude/s/145682944625/scratchpad/recv2; embeddings already saved there are reused).
+
