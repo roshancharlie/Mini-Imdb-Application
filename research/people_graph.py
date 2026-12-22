@@ -4,7 +4,6 @@ The shipped score already counts top-3 cast x2 and directors x3, so every row he
 Usage: python research/people_graph.py --movielens <ml-32m dir>   (research-only data: never commit it)
 """
 import argparse
-import itertools
 from pathlib import Path
 
 import numpy as np

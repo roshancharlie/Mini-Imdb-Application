@@ -11,6 +11,7 @@ from mini_imdb.data import translate
 @pytest.fixture(autouse=True)
 def cache(tmp_path, monkeypatch):
     monkeypatch.setattr(translate, 'CACHE', tmp_path / 'translations.parquet')
+    monkeypatch.setattr(translate.langid, 'lang', lambda text: None)  # the clues alone, as without the model file
 
 
 @pytest.fixture
@@ -99,3 +100,17 @@ def test_provider_error_with_odd_json_attribute_never_raises(tmp_path, monkeypat
     monkeypatch.setattr(tr, 'CACHE', tmp_path / 'translations.parquet')
     monkeypatch.setattr(tr, '_translate', boom)
     assert tr.to_english(['Hola, ¿cómo estás?'], ['es']) == ['Hola, ¿cómo estás?']
+
+
+
+@pytest.mark.parametrize('text, model, lang', [
+    ('¡Ay, mi madre!', ('es', 0.99), 'es'),                         # clues say foreign, model names it
+    ('Fadily Camara : La plus drôle de tes copines', ('fr', 0.96), 'fr'),  # clues said es
+    ('La diosa del asfalto', ('it', 0.3), 'es'),                    # model unsure: the clues' label stays
+    ('Evil Eye', ('es', 0.99), 'en'),                               # short and no clue: English whatever the model says
+    ('Ett ungt par flyttar till ett gammalt hus på landet och märker snart att något är fel', ('sv', 0.98), 'sv'),
+    ('Ett ungt par flyttar till ett gammalt hus', ('sv', 0.98), 'en'),  # under 10 words: not trusted
+])
+def test_the_model_names_languages_the_clues_let_through(monkeypatch, text, model, lang):
+    monkeypatch.setattr(translate.langid, 'lang', lambda t: model)
+    assert translate.detect_lang(text) == lang

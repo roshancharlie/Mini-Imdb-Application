@@ -1,4 +1,5 @@
 """Non-English text to English with the `translate` package (MyMemory, anonymous), cached on disk.
+fastText's language model, run by mini_imdb.data.langid, names the language.
 
 MyMemory is a third-party web service: whatever is passed to to_english() leaves the machine.
 Anonymous limits: 5,000 characters a day, 500 bytes a request.
@@ -13,6 +14,7 @@ import unicodedata
 
 import pandas as pd
 
+from mini_imdb.data import langid
 from mini_imdb.data.catalog import ROOT
 
 CACHE = ROOT / 'data' / 'translations.parquet'
@@ -33,11 +35,21 @@ MARKS = {'es': '¿¡ñ', 'tr': 'ğışİ', 'pt': 'ãõ', 'fr': 'êèœ', 'de': '
 
 
 def detect_lang(text: str) -> str:
-    """ISO 639-1 code; 'und' for text without letters. Reliable on non-Latin scripts and sentences.
+    """ISO 639-1 code; 'und' for text without letters. Without the model file, the clues alone decide.
+    Short text is foreign only if the clues say so: alone, fastText flagged 2,406 catalogue titles (vs 87)."""
+    guess = _clues(text)
+    found = langid.lang(text) if guess != 'und' else None
+    if found is None:
+        return guess
+    code, p = found
+    if guess != 'en':
+        return code if p >= 0.5 else guess
+    sentence = len(re.findall(r'[^\W\d_]+', str(text))) >= 10
+    return code if sentence and p >= 0.9 else 'en'
 
-    Latin-script text is foreign only with two or more clues that outnumber its English words,
-    so most short titles come out as 'en'.
-    """
+
+def _clues(text: str) -> str:
+    """ISO 639-1 code, or 'und'. Latin script needs 2+ clues outnumbering English words, so short titles stay 'en'."""
     text = str(text)
     letters = [c for c in text if c.isalpha()]
     if not letters:

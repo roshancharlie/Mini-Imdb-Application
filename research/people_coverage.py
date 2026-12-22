@@ -3,7 +3,6 @@ The yardstick is the catalogue's own billed cast and director names (movies only
 import pandas as pd
 
 from people_common import ROOT, load_catalog, titles, wikidata
-from mini_imdb.data.catalog import norm_title
 
 films = titles()
 films = films[(films.type == 'Movie') & ~films.genres.map(lambda g: 'documentary' in g)]

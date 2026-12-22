@@ -63,11 +63,8 @@ def _top(cat, score, ok, k):
 
 def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, rec=None, quality=None,
                  votes=None) -> list[tuple[str, float, str]]:
-    """Top k (id, score, reason) for someone who liked seed_ids.
-
-    hidden_gems discounts titles with many votes (votes: Series id -> num_votes, default data/ratings.parquet);
-    titles with no vote count are treated as popular, and without any ratings file the flag changes nothing.
-    """
+    """Top k (id, score, reason). hidden_gems discounts high vote counts (default: data/ratings.parquet);
+    a title without a count is treated as popular, and without a ratings file the flag does nothing."""
     cat = load_catalog()
     score, _, reason = _scores(cat, seed_ids, rec, quality)
     if hidden_gems:
@@ -111,11 +108,8 @@ def _arc(rows, score, light, uplift):
 
 def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality=0.5, rec=None, quality=None,
                      moods=None) -> list[dict]:
-    """Films for one weekend within `hours`, as dicts (id, title, minutes, slot, why) in viewing order.
-
-    Movies only: the catalogue gives shows a season count, not a runtime, so they cannot be budgeted.
-    mood is None, 'light', 'tense', 'dark' or 'uplifting'. Returns [] if nothing fits.
-    """
+    """Films within `hours`, in viewing order, or []. mood: None, 'light', 'tense', 'dark' or 'uplifting'.
+    Movies only: shows have a season count, not a runtime, so they cannot be budgeted."""
     if mood not in (None, 'light', 'tense', 'dark', 'uplifting'):
         raise ValueError(f'unknown mood: {mood!r}')
     cat = load_catalog()

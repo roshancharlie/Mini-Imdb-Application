@@ -27,7 +27,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 - **Playlist** (`mini_imdb/recommend/playlist.py`): beam search over films that fit the time budget, with a penalty for repeated genres.
 - **Sentiment** (`mini_imdb/reviews/sentiment.py`): TF-IDF (1–2-grams) and logistic regression stored as a 1 MB numpy file. It predicts in under 1 ms with no torch at runtime. `scripts/train_sentiment.py` trains it on IMDb and SST-2 labels plus soft labels from two transformer teachers (RoBERTa-IMDb for whole reviews, DistilBERT-SST-2 for sentences).
 - **Reviews** (`mini_imdb/data/wikipage.py`, `mini_imdb/reviews/store.py`): for a picked title, the app fetches its Wikipedia article with no key, keeps the sentences under Reception or Critical response (skipping box office and awards), and separates aggregator scores from opinions. It also adds IMDb user reviews from the Stanford set, which covers 845 catalogue titles.
-- **Translation** (`mini_imdb/data/translate.py`): non-English titles and descriptions are translated to English with [MyMemory](https://mymemory.translated.net) through the `translate` package, and cached on disk.
+- **Translation** (`mini_imdb/data/translate.py`): non-English titles and descriptions are translated to English with [MyMemory](https://mymemory.translated.net) through the `translate` package, and cached on disk. Rules decide what is foreign; fastText's `lid.176` model, run in NumPy by `mini_imdb/data/langid.py` with no fastText install, names the language.
 - **Open dataset** (`scripts/build_hf_dataset.py`): catalogue plus Wikidata (CC0) and Wikipedia (CC BY-SA) fields and embeddings, published as [roshanmlds/mini-imdb-streaming-titles](https://huggingface.co/datasets/roshanmlds/mini-imdb-streaming-titles) (18,229 titles, CC BY-SA 4.0, no IMDb ratings and no Disney+ rows).
 
 ## Results
@@ -66,22 +66,6 @@ Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (8
 - **Acclaim:** the weighted rating ties the raw IMDb rating at matching MovieLens preferences (Spearman 0.927 vs 0.929). It stays to stop flukes like 9.8 from 10 votes.
 - **IMDb join:** 76.7% of movies and 75.3% of shows matched. Against MovieLens' own IMDb links, 99.05% agree.
 
-### Ideas borrowed from other fields (`research/`)
-
-| Idea | Result | Used? |
-|---|---|---|
-| Genetic algorithm and simulated annealing for the playlist | 99.25% / 99.85% of the best possible, vs beam's 99.05%, but about 60× slower | No |
-| Exact branch-and-bound playlist | 100%, but worst case grows fast (669 ms seen) | Not yet; needs a time cap |
-| Smith–Waterman alignment (genetics) for search | Ties edit distance and is slower | No |
-| Immune-style negative selection for "less like this" | Small signal, no top-10 gain | No |
-| Ecology's Hill numbers as a diversity metric | Same ranking of methods as a genre count | Used in evaluation |
-| Heat diffusion on the film graph (physics, Zhou et al. 2010) | +0.008 nDCG on held-out films, but 0.6 fewer genres in the top 10 | No |
-| Tanimoto word-set similarity (chemistry) | +0.006 alone, −0.022 inside the shipped blend | No |
-| Year-decay curve shapes (exponential, Gaussian, power law) | No difference | Kept exponential |
-| Gravity model, popularity as "mass" | Big nDCG gain, mostly popularity bias: popularity alone beats the content blend without the year bonus | No; at most a "well-known films" option |
-| Family-tree clustering of films (phylogenetics) | +0.002, not significant | No |
-| Temperature sampling for "surprise me" (statistical physics) | −0.003 at T = 0.25, +0.06 genres | Candidate for a surprise button |
-
 ## Setup
 
 Python 3.11+.
@@ -108,6 +92,7 @@ python app.py                                           # http://127.0.0.1:7860
 Optional:
 
 ```bash
+python -m mini_imdb.data.langid                         # fastText language model (126 MB), used by translation
 python -m scripts.translate_catalog                     # English titles (MyMemory, 5,000 free characters/day)
 python scripts/download_data.py movielens               # then: python eval/eval_recommender.py --movielens data/raw/movielens/ml-32m
 python -m eval.eval_search
@@ -142,6 +127,7 @@ notebooks/              the original 2023 notebooks
 | [Stanford Large Movie Review Dataset](https://ai.stanford.edu/~amaas/data/sentiment/) | sentiment training and offline reviews | research use. Downloaded, never committed |
 | [Wikidata](https://www.wikidata.org) / [Wikipedia](https://www.wikipedia.org) | dataset fields; critics' reception and images in the app (linked to the article) | CC0 / CC BY-SA 4.0; only free-licence images are shown |
 | [MyMemory](https://mymemory.translated.net) | translations | free anonymous tier |
+| [fastText lid.176](https://fasttext.cc/docs/en/language-identification.html) | language of a text | CC BY-SA 3.0. Downloaded, never committed |
 
 The app does not scrape IMDb.
 
