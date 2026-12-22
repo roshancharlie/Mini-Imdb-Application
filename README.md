@@ -27,7 +27,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 - **Sentiment** (`mini_imdb/reviews/sentiment.py`): TF-IDF (1–2-grams) and logistic regression stored as a 1 MB numpy file. It predicts in under 1 ms with no torch at runtime. `scripts/train_sentiment.py` trains it on IMDb and SST-2 labels plus soft labels from two transformer teachers (RoBERTa-IMDb for whole reviews, DistilBERT-SST-2 for sentences).
 - **Reviews** (`mini_imdb/data/wikipage.py`, `mini_imdb/reviews/store.py`): for a picked title, the app fetches its Wikipedia article with no key, keeps the sentences under Reception or Critical response (skipping box office and awards), and separates aggregator scores from opinions. It also adds IMDb user reviews from the Stanford set, which covers 845 catalogue titles.
 - **Translation** (`mini_imdb/data/translate.py`): non-English titles and descriptions are translated to English with [MyMemory](https://mymemory.translated.net) through the `translate` package, and cached on disk.
-- **Open dataset** (`scripts/build_hf_dataset.py`): catalogue plus Wikidata (CC0) and Wikipedia (CC BY-SA) fields and embeddings, built locally as a Hugging Face dataset. Nothing is uploaded unless you run `push_hf_dataset.py` yourself.
+- **Open dataset** (`scripts/build_hf_dataset.py`): catalogue plus Wikidata (CC0) and Wikipedia (CC BY-SA) fields and embeddings, published as [roshanmlds/mini-imdb-streaming-titles](https://huggingface.co/datasets/roshanmlds/mini-imdb-streaming-titles) (18,229 titles, CC BY-SA 4.0, no IMDb ratings and no Disney+ rows).
 
 ## Results
 
