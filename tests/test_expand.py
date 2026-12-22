@@ -21,6 +21,7 @@ def test_hops_keep_the_lowest_and_stop_at_target(monkeypatch):
         return [{'w': 'Q1'}, {'w': 'Q2'}]  # Q1 is already in the catalogue
 
     monkeypatch.setattr(ex, 'run', fake_run)
+    monkeypatch.setattr(ex, 'indian_works', set)
     monkeypatch.setattr(ex, 'fetch_facts', lambda works: {w: facts(P161=credits.get(w, [])) for w in works})
     _, hop = ex.expand({'Q1'}, target=2)
     assert hop == {'Q1': 0, 'Q2': 1}
@@ -28,6 +29,13 @@ def test_hops_keep_the_lowest_and_stop_at_target(monkeypatch):
     # below target: nobody new with three credits, so it ends rather than loops
     _, hop = ex.expand({'Q1'}, target=50)
     assert hop == {'Q1': 0, 'Q2': 1}
+
+
+def test_indian_sweep_is_a_later_hop(monkeypatch):
+    monkeypatch.setattr(ex, 'run', lambda *a: [])
+    monkeypatch.setattr(ex, 'indian_works', lambda: {'Q1', 'Q9'})
+    monkeypatch.setattr(ex, 'fetch_facts', lambda works: {w: facts() for w in works})
+    assert ex.expand({'Q1'}, target=1)[1] == {'Q1': 0, 'Q9': 2}
 
 
 def test_run_splits_a_batch_that_times_out(monkeypatch):

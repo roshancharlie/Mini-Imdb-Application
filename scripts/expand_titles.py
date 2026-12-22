@@ -6,6 +6,7 @@ Every response is cached under data/raw/wikidata/, so an interrupted run resumes
 """
 import re
 import sys
+import threading
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mini_imdb.data import wikidata  # noqa: E402
 from mini_imdb.data.catalog import ROOT, load_catalog  # noqa: E402
 from mini_imdb.data.wikidata import FILM_TYPES, SHOW_TYPES, sparql  # noqa: E402
 
@@ -47,11 +49,25 @@ TARGET = 100_000
 SHOWS = set(SHOW_TYPES.split())
 TYPES = [t for t in FILM_TYPES.split() + SHOW_TYPES.split() if t not in ('Q24856', 'Q18011172')]  # series, unmade
 QID = re.compile(r'Q\d+')
+# Wikidata cast is thin for Indian cinema, South most of all (about one actor per film), so the people hop misses many
+INDIAN_SWEEP = {'Hindi': 'Q1568', 'Tamil': 'Q5885', 'Telugu': 'Q8097', 'Malayalam': 'Q36236', 'Kannada': 'Q33673',
+                'Marathi': 'Q1571', 'Bengali': 'Q9610', 'Punjabi': 'Q58635', 'India': 'Q668'}
 WIKIS = ('en hi ta te ml kn bn mr pa gu ur or as ne ko ja zh yue fr es de it pt ru tr ar fa th id pl nl sv da no fi el '
          'he cs hu uk ro vi ms tl ca sr hr bg et lt lv sl sk is').split()
 TITLE_COLUMNS = ['wikidata_id', 'title', 'original_title', 'year', 'type', 'genres', 'countries', 'languages',
                  'industry', 'directors', 'cast', 'duration_min', 'imdb_id', 'enwiki_title', 'native_wiki',
                  'in_catalogue', 'catalogue_id', 'platforms', 'source_hop']
+
+
+_lock = threading.Lock()
+_next = [0.0]
+
+
+def _half_rate():
+    """2 requests a second, not wikidata.py's 4: other scrapers share the query service."""
+    with _lock:
+        time.sleep(max(0.0, _next[0] - time.monotonic()))
+        _next[0] = time.monotonic() + 0.5
 
 
 def _values(qids) -> str:
@@ -92,6 +108,12 @@ def name_query(qids) -> str:
 
 def native_label_query(qids) -> str:
     return f'SELECT ?i ?v ?l WHERE {{ VALUES ?i {{ {_values(qids)} }} ?i rdfs:label ?v BIND(lang(?v) AS ?l) }}'
+
+
+def sweep_query(items) -> str:
+    """Works whose original language is one of the items, or whose country is it."""
+    return ('SELECT DISTINCT ?w WHERE { hint:Query hint:optimizer "None". '
+            f'VALUES ?x {{ {_values(items)} }} ?w wdt:P364|wdt:P495 ?x. ?w wdt:P31 ?t. VALUES ?t {{ {_values(TYPES)} }} }}')
 
 
 def run(qids, query, size, what) -> list[dict]:
@@ -135,10 +157,15 @@ def people_of(facts, works) -> set[str]:
     return {p for w in works if w in facts for prop in ('P57', 'P161') for p in facts[w].get(prop, ())}
 
 
-def expand(catalogue_qids, target=TARGET):
+def indian_works() -> set[str]:
+    return {r['w'] for r in run(INDIAN_SWEEP.values(), sweep_query, 1, 'Indian-language sweep')}
+
+
+def expand(catalogue_qids, target=TARGET, checkpoint=lambda facts, hop: None):
     """-> (facts, {work qid: hop}). Hop 1 uses everyone in the catalogue; later hops only frequent collaborators."""
     hop = dict.fromkeys(catalogue_qids, 0)
     facts = dict(fetch_facts(catalogue_qids))
+    checkpoint(facts, hop)
     seen, newest, depth = set(), set(catalogue_qids), 0
     while depth == 0 or len(hop) < target:
         depth += 1
@@ -152,6 +179,13 @@ def expand(catalogue_qids, target=TARGET):
         print(f'hop {depth}: {len(newest)} new works, {len(hop) + len(newest)} total', flush=True)
         hop.update(dict.fromkeys(newest, depth))
         facts.update(fetch_facts(newest))
+        checkpoint(facts, hop)
+    newest = indian_works() - set(hop)
+    print(f'Indian-language sweep: {len(newest)} new works, {len(hop) + len(newest)} total', flush=True)
+    if newest:
+        hop.update(dict.fromkeys(newest, depth + 1))
+        facts.update(fetch_facts(newest))
+        checkpoint(facts, hop)
     return facts, hop
 
 
@@ -246,23 +280,33 @@ def report(titles: pd.DataFrame, people: pd.DataFrame):
     print((filled.mean() * 100).round(1).to_string())
 
 
-def main(data=ROOT / 'data'):
-    start = time.monotonic()
-    catalogue = catalogue_map(pd.read_parquet(data / 'wikidata.parquet'), load_catalog())
-    facts, hop = expand(set(catalogue))
+def save(data: Path, facts, hop, catalogue):
+    """Label everything and write both parquet files; called after each hop, so readers get a partial file early."""
     referenced = {v for f in facts.values() for p in ('P136', 'P495', 'P364', 'P407', 'P57', 'P161') for v in f.get(p, ())}
     names, codes = names_for(referenced)
-    unlabelled = [q for q in hop if not facts.get(q, {}).get('label')]
     natives = defaultdict(set)
-    for r in run(unlabelled, native_label_query, 200, 'native titles'):
+    for r in run([q for q in hop if not facts.get(q, {}).get('label')], native_label_query, 200, 'native titles'):
         natives[r['i']].add((r['l'], r['v']))
     native_titles = {q: _pick(v, sorted(codes[x] for x in facts[q].get('P364', ()) if x in codes))
                      for q, v in natives.items()}
     titles, people = build_rows(facts, hop, catalogue, names, codes, native_titles)
-    titles.to_parquet(data / 'titles_expanded.parquet', index=False)
-    people.to_parquet(data / 'people_expanded.parquet', index=False)
-    print(f'dropped without any title: {len(hop) - len(titles)}; catalogue items: {len(catalogue)}')
-    report(titles, people)
+    for df, name in ((titles, 'titles_expanded'), (people, 'people_expanded')):
+        tmp = data / f'{name}.tmp'
+        df.to_parquet(tmp, index=False)
+        tmp.replace(data / f'{name}.parquet')  # never a half-written file for a concurrent reader
+    print(f'saved {len(titles)} works up to hop {max(hop.values())} '
+          f'({len(hop) - len(titles)} dropped without any title)', flush=True)
+    return titles, people
+
+
+def main(data=ROOT / 'data'):
+    start = time.monotonic()
+    wikidata._throttle = _half_rate
+    catalogue = catalogue_map(pd.read_parquet(data / 'wikidata.parquet'), load_catalog())
+    saved = []
+    expand(set(catalogue), checkpoint=lambda facts, hop: saved.append(save(data, facts, hop, catalogue)))
+    print(f'catalogue items: {len(catalogue)}')
+    report(*saved[-1])
     print(f'runtime: {(time.monotonic() - start) / 60:.1f} min')
 
 
