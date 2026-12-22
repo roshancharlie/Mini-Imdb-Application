@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from mini_imdb.recommend.niches import load_niches
+from mini_imdb.recommend.niches import load_niches, niche_bonus
 from scripts.build_niches import _graph, consensus, mutual_knn, second_pass, split
 
 
@@ -59,3 +59,10 @@ def test_loader_is_none_until_built(tmp_path):
     assert load_niches(tmp_path / 'missing.parquet') is None
     pd.DataFrame({'id': ['a'], 'niche_id': [-1]}).to_parquet(tmp_path / 'n.parquet')
     assert load_niches(tmp_path / 'n.parquet').loc['a', 'niche_id'] == -1
+
+
+def test_niche_bonus_never_matches_unassigned():
+    table = pd.DataFrame({'niche_id': [0, 0, -1, -1]}, index=list('abcd'))
+    bonus = niche_bonus(list('abcde'), [0, 2], table, weight=1)   # 'e' is not in the table
+    assert bonus[:, 0].tolist() == [1, 1, 0, 0, 0]
+    assert not bonus[:, 1].any()

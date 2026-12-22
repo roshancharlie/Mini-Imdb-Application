@@ -1,0 +1,139 @@
+# Niches
+
+A niche is a small content-only group of titles that are relevant together. Built by `scripts/build_niches.py`
+into `data/niches.parquet` (gitignored: rebuild or copy it; `load_niches()` returns None without it).
+
+## Method
+
+1. Similarity between titles: the shipped hybrid (word counts 0.65, bge-small 0.35), picked on the tuning half.
+2. Mutual 20-nearest-neighbour graph; an edge also needs a cosine above the 20th percentile of all top-k cosines.
+3. 10 Louvain runs (resolution 4); edges whose ends share a community in at least 6 runs are kept; connected
+   components are the niches, split on their subgraph above 60 titles; groups under 5 get `niche_id = -1`.
+4. Second pass: an unassigned title joins a niche if at least 3 of its 10 nearest neighbours vote for it with a
+   Wilson lower bound (z = 1.645) of 0.4 or more among the labelled ones, and the niche has room.
+5. `family_id`: niches merged only if each is among the other's 3 nearest (bge centroid) and they are linked in
+   the graph; a family holds at most 200 titles.
+6. Names: industry or language (at least 60% of known values), main genre, top class-based TF-IDF terms.
+
+## Recommendation effect
+
+`research/niches_eval.py`. Ground truth is MovieLens 32M co-likes; build and settings are picked on the tuning
+half of the query films, numbers are the held-out half, CIs are paired bootstrap. Movies only: TV is untested.
+
+6431 films, 879 tuning and 879 held-out queries. Baselines on the held-out half: no diversity 0.389, as the app ships it (DPP 0.05) 0.387.
+
+### Build choice (tuning half, app pipeline + same-niche bonus)
+
+Baseline without niches: 0.3849.
+
+| space | k | niches | unassigned | best bonus | nDCG@10 | minus baseline |
+|---|---|---|---|---|---|---|
+| bge | 10 | 1493 | 26.7% | 0.02 | 0.3857 | +0.0008 |
+| bge | 20 | 1631 | 15.4% | 0.02 | 0.3864 | +0.0014 |
+| lang | 10 | 1447 | 24.4% | 0.05 | 0.3863 | +0.0014 |
+| lang | 20 | 1555 | 20.1% | 0.05 | 0.3866 | +0.0017 |
+| hybrid | 10 | 997 | 35.7% | 0.02 | 0.3870 | +0.0020 |
+| hybrid | 20 | 1464 | 25.8% | 0.02 | 0.3875 | +0.0025 |
+
+Chosen: space=hybrid, k=20.
+
+### (a) same-niche signal, held-out half
+
+| method | nDCG@10 | diff, 95% CI | genres in top 10 | diff | long tail | diff | lists changed |
+|---|---|---|---|---|---|---|---|
+| no diversity (reference) | 0.389 | +0.000 [+0.000, +0.000] | 7.37 | +0.00 [+0.00, +0.00] | 10.6% | +0.0% [+0.0%, +0.0%] |  |
+| no diversity + niche bonus 0.02 | 0.391 | +0.002 [+0.000, +0.004] | 7.36 | -0.01 [-0.04, +0.02] | 10.5% | -0.1% [-0.3%, +0.0%] |  |
+| app baseline (DPP) | 0.387 | +0.000 [+0.000, +0.000] | 7.52 | +0.00 [+0.00, +0.00] | 10.7% | +0.0% [+0.0%, +0.0%] |  |
+| DPP + niche bonus 0.02 | 0.389 | +0.002 [+0.001, +0.004] | 7.50 | -0.02 [-0.05, +0.01] | 10.6% | -0.1% [-0.2%, +0.1%] | 52% |
+| DPP + family bonus 0.02 | 0.390 | +0.003 [+0.001, +0.005] | 7.50 | -0.02 [-0.05, +0.01] | 10.6% | -0.1% [-0.2%, +0.1%] | 54% |
+
+### (b) at most N per niche in the top 10, against the app baseline
+
+| method | nDCG@10 | diff, 95% CI | genres in top 10 | diff | long tail | diff | lists changed |
+|---|---|---|---|---|---|---|---|
+| DPP + cap 1 | 0.360 | -0.027 [-0.032, -0.022] | 7.72 | +0.20 [+0.14, +0.26] | 11.8% | +1.1% [+0.8%, +1.5%] | 59% |
+| DPP + cap 2 | 0.375 | -0.011 [-0.014, -0.008] | 7.59 | +0.07 [+0.04, +0.11] | 11.2% | +0.5% [+0.3%, +0.7%] | 26% |
+| DPP + cap 3 | 0.382 | -0.004 [-0.006, -0.003] | 7.54 | +0.03 [-0.00, +0.05] | 10.9% | +0.2% [+0.1%, +0.4%] | 14% |
+| DPP + cap 5 | 0.386 | -0.001 [-0.001, -0.000] | 7.53 | +0.01 [-0.01, +0.03] | 10.7% | +0.1% [-0.0%, +0.2%] | 4% |
+| control: dpp 0.1, no niches | 0.382 | -0.004 [-0.006, -0.003] | 7.73 | +0.21 [+0.16, +0.26] | 10.8% | +0.1% [-0.2%, +0.4%] | 94% |
+| control: dpp 0.2, no niches | 0.373 | -0.014 [-0.017, -0.011] | 8.16 | +0.64 [+0.57, +0.72] | 11.1% | +0.4% [+0.0%, +0.9%] | 100% |
+| control: msd 0.05, no niches | 0.376 | -0.010 [-0.013, -0.008] | 8.07 | +0.55 [+0.48, +0.63] | 11.0% | +0.3% [-0.1%, +0.7%] | 100% |
+
+### (c) explore slot (slot 10), against the app baseline
+
+| method | nDCG@10 | diff, 95% CI | genres in top 10 | diff | long tail | diff | lists changed |
+|---|---|---|---|---|---|---|---|
+| best title from a niche not shown | 0.386 | -0.001 [-0.002, +0.000] | 7.56 | +0.04 [+0.01, +0.07] | 10.6% | -0.0% [-0.2%, +0.1%] | 29% |
+| control: best title adding a genre | 0.383 | -0.003 [-0.005, -0.002] | 8.29 | +0.77 [+0.73, +0.81] | 10.7% | +0.0% [-0.2%, +0.2%] | 68% |
+| control: random title from the rest of the pool | 0.382 | -0.004 [-0.006, -0.003] | 7.61 | +0.09 [+0.04, +0.14] | 10.9% | +0.2% [-0.1%, +0.5%] | 97% |
+
+### How often a cap would bind in the app (1,000 random titles, shows included)
+
+| N | lists with more than N from one niche |
+|---|---|
+| 1 | 67% |
+| 2 | 34% |
+| 3 | 21% |
+| 5 | 9% |
+
+### Chosen build
+
+1464 niches in 1187 families; unassigned 25.8% (movies 21.3%, shows 39.6%). Sizes: min 5, median 8, 90th percentile 15, max 60.
+
+| size | niches |
+|---|---|
+| 5-9 | 964 |
+| 10-19 | 417 |
+| 20-39 | 51 |
+| 40-60 | 32 |
+
+### Diagnostics against weak labels (all titles, -1 left out)
+
+| labels | level | titles | B3 precision | B3 recall | F | AMI |
+|---|---|---|---|---|---|---|
+| Wikidata subjects (most common per title) | niche (F0.5) | 1498 | 0.511 | 0.468 | 0.502 | 0.113 |
+| Wikidata subjects (most common per title) | family (F2) | 1498 | 0.449 | 0.472 | 0.467 | 0.119 |
+| Wikidata subjects (most common per title) | niche, shuffled (F0.5) | 1498 | 0.589 | 0.438 | 0.551 | 0.002 |
+| catalogue genres (rarest per title) | niche (F0.5) | 14460 | 0.526 | 0.028 | 0.115 | 0.298 |
+| catalogue genres (rarest per title) | family (F2) | 14460 | 0.497 | 0.042 | 0.051 | 0.322 |
+| catalogue genres (rarest per title) | niche, shuffled (F0.5) | 14460 | 0.142 | 0.005 | 0.022 | -0.001 |
+
+The subjects B-cubed numbers mean little: only 1,498 niched titles have a subject, so most niches hold one labelled
+title and even shuffled labels score high. Read AMI there (0.113 against 0.002 shuffled). Genres are part of the
+similarity, so the genre rows are partly circular. Wikidata here has no franchise column, and F for the family
+level is recall-weighted and low against a label as broad as genre.
+
+## Verdicts
+
+| use | verdict | why |
+|---|---|---|
+| (a) same-niche signal | ship, as an optional hook (`niche_bonus`) | +0.002 [+0.001, +0.004] over the app baseline, genres and long tail unchanged. Small: the size of the clade bonus tried before (+0.003). `app.py` is not wired up. |
+| (b) cap per niche | do not ship | every N lowers nDCG. Cap 3 costs 0.004 for +0.03 genres; DPP 0.1 costs the same for +0.21 genres. |
+| (c) niche explore slot | do not ship | +0.04 genres for -0.001 (CI includes 0). A plain "add a new genre" slot gets +0.77 genres for -0.003. |
+
+## Example niches
+
+| niche_id | size | name | 5 members |
+|---|---|---|---|
+| 32 | 37 | Bollywood family: bheem, save | Antariksha Ke Rakhwale (2018); Bal Ganesh (2019); Bheemayan (2018); Chhota Bheem (2021); Chhota Bheem & Ganesh (2009) |
+| 161 | 14 | Bollywood romance: khan, saif, ali | Ae Dil Hai Mushkil (2016); All The Men In My Life (2021); Bachna Ae Haseeno (2008); Dilwale Dulhania Le Jayenge (1995); Fanaa (2006) |
+| 114 | 16 | Bollywood drama: kapoor, bachchan, amitabh | 102 Not Out (2018); Agneepath (1990); Anaganaga Oka Nenu (2021); Bunty Aur Babli (2005); Chandni (1989) |
+| 60 | 24 | Tamil action & adventure: tries, big, officer | 2.0 (Telugu) (2018); Action (2019); Batla House (2019); Dheena (2001); Kaala (Malayalam) (2018) |
+| 63 | 23 | British comedy: monty, python, troupe | Absolutely Anything (2017); Beavis and Butt-head Do America (1996); Eric ldle's What About Dick? (2012); Monty Python Best Bits (mostly) (2014); Monty Python Conquers America (2008) |
+| 64 | 23 | British crime: london, detectives, secrets | Broadchurch (2017); Collateral (2018); Criminal: France (2019); Criminal: Germany (2019); Criminal: Spain (2019) |
+| 259 | 12 | British action & adventure: heist, criminal, prison | American Heist (2014); Cool Money (2005); I'd Give My Life (1936); London Heist (2017); Rise of the Footsoldier: The Heist (2020) |
+| 141 | 15 | British documentary: nature, creatures, capture | Africa (2013); Blue Planet II (2017); Frozen Planet (2011); Life Story (2014); Life in Color with David Attenborough (2021) |
+| 7 | 56 | British documentary: royal | A Century of the Queen Mother: 100 Years in 100 minutes (2000); A Woman Named Jackie (1991); Amelia: A Tale of Two Sisters (2017); Being the Queen (2020); Burton and Taylor (2013) |
+| 181 | 14 | British crime: crimes, convicted, murder | Click for Murder (2017); Encounters with Evil (2016); Harold Shipman - Driven to Kill (2014); I AM A KILLER (2020); I AM A KILLER: RELEASED (2020) |
+| 41 | 33 | western: gene, autry, tries | Apache Country (1952); Barbed Wire (1952); Beyond The Purple Hills (1950); Cow Town (1950); Gene Autry And The Mounties (1951) |
+| 126 | 16 | Japanese science fiction: gamera, monster, gyaos | BLACKFOX: Age of the Ninja (2019); Gamera 2: Attack of the Legion (1996); Gamera 3: Revenge of Iris (1993); Gamera the Brave (2006); Gamera vs. Barugon (1966) |
+| 20 | 44 | Korean romance | 12 Years Promise (2014); 28 Moons (2016); A Korean Odyssey (2017); Beating Again (2015); Because This Is My First Life (2017) |
+| 2 | 59 | kids: pinkfong, shark, baby | Baby Shark & More Kids Songs (Little Treehouse) (2019); Baby Shark Brooklyn (2021); Baby Shark and Many More Nursery Rhymes - Little Baby Bum (2019); Baby Shark's Day at School (2021); Bubble Guppies (2015) |
+| 21 | 46 | fitness: workout, schedule, weekly | 15-Minute Arms & Core 8.0 Workout (with weights) (2019); 15-Minute Balance & Burn 5.0 Workout (2017); 15-Minute Balance & Burn 9.0 Workout (with weights) (2020); 15-Minute Cardio Burn 5.0 Workout (2017); 15-Minute Cardio Burst 4.0 Workout (2017) |
+
+Spot check: the themed niches (Chhota Bheem, Monty Python, Gene Autry, Gamera, nature documentaries, British true
+crime, stand-up, fitness) hold together. Weak spots: several 40-60 title niches named only "drama" or "action &
+adventure" are loose; cast and director words can group by people rather than theme; the Prime Video data has
+placeholder rows ("ACT 2 - TITLE 6") that form niches of their own; some names are off (industry comes from the
+first known language or country). The six builds differ by under 0.002 on the tuning half, so the choice of
+`hybrid` over `lang` is close to noise.

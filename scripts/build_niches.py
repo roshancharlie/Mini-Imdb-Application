@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mini_imdb.data.catalog import ROOT  # noqa: E402
 from mini_imdb.recommend.similar import Recommender  # noqa: E402
 
-SPACE, KNN = 'lang', 10   # similarity space and k, picked on the tuning half (research/niches_eval.py)
+SPACE, KNN = 'hybrid', 20  # similarity space and k, picked on the tuning half (research/niches_eval.py)
 LANG_W = 0.5              # weight of the language/country one-hot next to the unit text embedding
 FLOOR_Q = 0.2             # an edge needs a cosine above this quantile of all top-k neighbour cosines
 RESOLUTION = 4.0
