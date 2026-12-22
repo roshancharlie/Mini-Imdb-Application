@@ -5,13 +5,17 @@ Record linkage: block on normalised title (label or alias) and year, then confir
 import gzip
 import hashlib
 import json
+import re
+import threading
 import time
 import unicodedata
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import pandas as pd
 import requests
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
 
@@ -23,6 +27,17 @@ SHOW_TYPES = 'Q5398426 Q581714 Q1259759 Q117467246 Q63952888 Q526877 Q15416'
 LANG = 'FILTER(lang(?n) IN ("en", "mul"))'  # many Wikidata names now exist only as "mul"
 
 
+_lock = threading.Lock()
+_next = [0.0]
+
+
+def _throttle():
+    """At most 4 requests a second across all threads."""
+    with _lock:
+        time.sleep(max(0.0, _next[0] - time.monotonic()))
+        _next[0] = time.monotonic() + 0.25
+
+
 def fetch(url, params, folder, post=False):
     """GET/POST JSON with an on-disk cache and backoff on 429/5xx/truncated bodies."""
     key = hashlib.sha1(json.dumps([url, params], sort_keys=True).encode()).hexdigest()
@@ -32,6 +47,7 @@ def fetch(url, params, folder, post=False):
     headers = {'User-Agent': UA, 'Accept': 'application/sparql-results+json' if post else 'application/json'}
     for attempt in range(6):
         wait = 2 ** attempt * 3
+        _throttle()
         try:
             r = (requests.post(url, data=params, headers=headers, timeout=120) if post
                  else requests.get(url, params=params, headers=headers, timeout=60))
@@ -115,11 +131,15 @@ def show_names() -> dict:
 def candidate_facts(qids) -> dict:
     facts = defaultdict(lambda: {'directors': set(), 'cast': set(), 'sitelinks': 0, 'start': None, 'label': set()})
     for r in by_items(qids, '?i wikibase:sitelinks ?sl. OPTIONAL { ?i wdt:P580|wdt:P577 ?d } '
-                            f'OPTIONAL {{ ?i rdfs:label ?n. {LANG} }}'):
+                            f'OPTIONAL {{ ?i rdfs:label ?n. {LANG} }} '
+                            'OPTIONAL { ?i schema:description ?about FILTER(lang(?about) = "en") }'):
         f = facts[r['i']]
         f['sitelinks'] = int(r['sl'])
         if 'n' in r:
             f['label'].add(match_key(r['n']))
+        # "2019 film directed by X": often the only director Wikidata has for small films
+        if named := re.search(r'directed by (.+)', r.get('about', '')):
+            f['directors'] |= {match_key(x) for x in re.split(r', | and ', named[1])}
         if r.get('d', '')[:4].isdigit():
             y = int(r['d'][:4])
             f['start'] = y if f['start'] is None else min(y, f['start'])
@@ -127,6 +147,42 @@ def candidate_facts(qids) -> dict:
                             f'?i ?p ?who. ?who rdfs:label ?n. {LANG}'):
         facts[r['i']][r['role']].add(match_key(r['n']))
     return facts
+
+
+def fuzzy_candidates(rows, films: dict, shows: dict, threshold=0.8) -> dict:
+    """row.id -> {(qid, year)} of the closest name (character trigrams) within the year block.
+
+    Titles must carry the same numbers, so a sequel is not its predecessor. Only trusted when people also agree.
+    """
+    out = {}
+    for is_show, index in ((False, films), (True, shows)):
+        names, items = zip(*((k, c) for k, found in index.items() if k for c in found)) if index else ((), ())
+        block = [r for r in rows if (r.type == 'TV Show') == is_show]
+        if not names or not block:
+            continue
+        vectorizer = TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 3))
+        known = vectorizer.fit_transform(names)
+        years = np.array([y or 0 for _, y in items])
+        for year in {r.year for r in block}:
+            near = np.arange(len(names)) if is_show else np.flatnonzero(abs(years - year) <= 1)
+            queries = [r for r in block if r.year == year]
+            if not len(near):
+                continue
+            sims = (vectorizer.transform([match_key(r.title) for r in queries]) @ known[near].T).tocsr()
+            for n, r in enumerate(queries):
+                line = sims[n]
+                if line.nnz and line.data.max() >= threshold:
+                    best = near[line.indices[line.data.argmax()]]
+                    if re.findall(r'\d+', names[best]) == re.findall(r'\d+', match_key(r.title)):
+                        out[r.id] = {items[best]}
+    return out
+
+
+def _disjoint(ours, theirs, at_least=1) -> bool:
+    """Both sides name people and not even a surname is shared (spellings differ a lot between sources)."""
+    def words(names):
+        return {w for n in names for w in n.split() if len(w) > 2}
+    return min(len(ours), len(theirs)) >= at_least and not words(ours) & words(theirs)
 
 
 def score(row, qid, year, facts, loose):
@@ -138,6 +194,12 @@ def score(row, qid, year, facts, loose):
     if loose and not (directors or len(cast) >= 2):
         return None
     year = year or f['start']
+    if not people:  # same title, different people: a different work
+        if _disjoint({match_key(x) for x in row.cast}, f['cast'], at_least=3):
+            return None
+        # a show's "director" in Wikidata is often its creator, so only films are judged on directors
+        if row.type == 'Movie' and _disjoint({match_key(x) for x in row.directors}, f['directors']):
+            return None
     if row.type == 'TV Show':
         if year and year > row.year + 1:
             return None
@@ -147,10 +209,7 @@ def score(row, qid, year, facts, loose):
             return None
     else:
         gap = abs(row.year - year)
-        both_named = row.directors and f['directors'] and row.cast and f['cast']
-        if not people and both_named:  # same title and year but different people: a different film
-            return None
-    return (not loose, people, match_key(row.title) in f['label'], -gap, f['sitelinks'])
+    return (people > 0, not loose, people, match_key(row.title) in f['label'], -gap, f['sitelinks'])
 
 
 def match(cat: pd.DataFrame, films: dict, shows: dict):
@@ -165,13 +224,28 @@ def match(cat: pd.DataFrame, films: dict, shows: dict):
                 candidates.append((row, loose, found))
     facts = candidate_facts({q for _, _, found in candidates for q, _ in found})
     best = {}
-    for row, loose, found in candidates:
+
+    def consider(row, loose, found, prefix):
         for qid, year in found:
             s = score(row, qid, year, facts, loose)
             if s is not None and (row.id not in best or s > best[row.id][0]):
-                method = 'title+people' if s[1] else 'title+year'
-                best[row.id] = (s, qid, 'loose_' + method if loose else method)
-    return pd.DataFrame([(i, q, m) for i, (_, q, m) in best.items()], columns=['id', 'wikidata_id', 'match_method'])
+                best[row.id] = (s, qid, prefix + ('title+people' if s[0] else 'title+year'), row.title)
+
+    for row, loose, found in candidates:
+        consider(row, loose, found, 'loose_' if loose else '')
+
+    left = [row for row in cat.itertuples() if row.id not in best]
+    fuzzy = fuzzy_candidates(left, films, shows)
+    facts.update(candidate_facts({q for found in fuzzy.values() for q, _ in found} - set(facts)))
+    for row in left:
+        consider(row, True, fuzzy.get(row.id, ()), 'fuzzy_')
+
+    # "Rogue Warfare: The Hunt" is not "Rogue Warfare": a dropped subtitle may not claim an exactly matched item.
+    # A dropped "(4K UHD)" is the same work, so bracketed titles may.
+    exact = {q for _, q, m, _ in best.values() if not m.startswith(('loose', 'fuzzy'))}
+    rows = [(i, q, m) for i, (_, q, m, title) in best.items()
+            if not (m.startswith('loose') and q in exact and not re.search(r'[(\[]', title))]
+    return pd.DataFrame(rows, columns=['id', 'wikidata_id', 'match_method'])
 
 
 def parse_score(value: str, scale: str):
