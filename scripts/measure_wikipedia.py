@@ -63,6 +63,7 @@ def live_english(r) -> str:
 
 def main(live: bool) -> None:
     s = pd.read_parquet(SAMPLE)
+    s = s.drop(columns=['title', 'year'], errors='ignore').merge(load_catalog()[['id', 'title', 'year']], on='id')
     pages = pd.read_parquet(PAGES)
     english = pages[pages.lang == 'en'].set_index('id')
     native = pages[pages.lang != 'en'].set_index('id')
@@ -87,11 +88,11 @@ def main(live: bool) -> None:
         combined = english['plot_text'].get(r.id) or native['plot_text'].get(r.id)
         add('= any wiki plot', r, combined)
     if live:
-        wiki.GAP = 7  # stay under the Wikipedia limit so the latency is not a 429 wait
-        chosen = pd.concat([s[s.stratum == 'unmatched'],
-                            s[s.stratum != 'unmatched'].groupby('stratum').head(3)])
+        wiki.GAP = 0.25  # pace between titles, not inside one, so the latency is what a user would wait
+        chosen = pd.concat([s[s.stratum == 'unmatched'].head(20),
+                            s[s.stratum != 'unmatched'].groupby('stratum').head(2)])
         for r in chosen.itertuples():
-            time.sleep(7)
+            time.sleep(15)  # 1-3 requests a title against a limit of about 10 a minute
             add('2 live enwiki plot', r, *timed(lambda: live_english(r)))
     t = pd.DataFrame(rows, columns=['source', 'stratum', 'type', 'found', 'chars', 'seconds'])
     for by in ('stratum', 'type'):
