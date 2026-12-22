@@ -42,9 +42,10 @@ Ground truth comes from MovieLens 32M users who rated both films 4 or higher (co
 | Word-count cosine | 0.225 | [0.214, 0.238] |
 | + bge-small embeddings | 0.243 | [0.231, 0.256] |
 | + year bonus | 0.357 | [0.342, 0.372] |
-| **Shipped** (tuned field weights) | **0.389** | [0.375, 0.404] |
+| + tuned field weights | 0.389 | [0.375, 0.404] |
+| **Shipped** (+ same original language, +0.1) | **0.407** | +0.018 [+0.014, +0.021] over 0.389 |
 
-Caveat: much of the gain comes from the year bonus (−0.091 without it). Part of that may be MovieLens users liking films from their own era rather than real similarity. A check limited to users who rated films spanning 20+ release years still found +0.090, but it keeps 90% of users, so it's weak evidence. TV shows aren't evaluated, because MovieLens has none.
+Caveat: much of the gain comes from the year bonus (−0.091 without it). Part of that may be MovieLens users liking films from their own era rather than real similarity. A check limited to users who rated films spanning 20+ release years still found +0.090, but it keeps 90% of users, so it's weak evidence. TV shows aren't evaluated, because MovieLens has none. The language bonus uses Wikidata's original language, else the first production country (66% of titles); placebos in `research/results_recommender_v2.md` (shuffled languages, a bonus for merely having one) gain +0.006 at most.
 
 ### Sentiment
 

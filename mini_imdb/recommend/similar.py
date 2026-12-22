@@ -8,6 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from scipy.sparse import csr_matrix, load_npz
 from sklearn.preprocessing import normalize
 
@@ -20,14 +21,21 @@ YEAR_DECAY = 10.0
 POOL = 50         # candidates that diversity and quality re-rank
 STRATEGY = 'dpp'  # how diversity re-ranks them; this and DIVERSITY were picked by the eval's tuning half
 DIVERSITY = 0.05
+LANG_W = 0.1      # same original language: +0.017 held-out nDCG@10 over 3 splits, placebos +0.006 at most
+# first production country -> language, where Wikidata has no original language
+BY_COUNTRY = {'India': 'Hindi', 'United States': 'English', 'United Kingdom': 'English', 'Canada': 'English',
+              'Australia': 'English', 'South Korea': 'Korean', 'Japan': 'Japanese', 'France': 'French',
+              'Spain': 'Spanish', 'Mexico': 'Spanish'}
 _VARIANT = re.compile(r'[\(\[][^\)\]]*(4k|uhd|tamil|telugu|hindi|malayalam|kannada|english|spanish|dub|subbed|'
                       r'subtitled|version|extended cut)[^\)\]]*[\)\]]', re.I)
 
 
 class Recommender:
     def __init__(self, cat, counts: csr_matrix, emb: np.ndarray, emb_w=EMB_W, year_w=YEAR_W,
-                 year_decay=YEAR_DECAY):
+                 year_decay=YEAR_DECAY, langs=None, lang_w=LANG_W):
         self.cat = cat
+        self.langs = np.array([None] * len(cat) if langs is None else langs, dtype=object)
+        self.lang_w = lang_w
         self.counts = normalize(counts.astype(np.float32))
         self.emb = normalize(emb.astype(np.float32))
         self.emb_w, self.year_w, self.year_decay = emb_w, year_w, year_decay
@@ -43,7 +51,7 @@ class Recommender:
         cat = load_catalog()
         if json.loads((d / 'ids.json').read_text()) != cat.id.tolist():
             raise RuntimeError('data/index is out of date: run python scripts/build_index.py')
-        return cls(cat, load_npz(d / 'counts.npz'), np.load(d / 'bge.npy'))
+        return cls(cat, load_npz(d / 'counts.npz'), np.load(d / 'bge.npy'), langs=original_languages(cat))
 
     def content(self, rows, cols=slice(None)) -> np.ndarray:
         """Content similarity, shape (len(cols), len(rows))."""
@@ -55,7 +63,9 @@ class Recommender:
         gap = np.abs(self.years[:, None] - self.years[rows][None, :])
         # Not for shows: their catalogue year is often the latest season's, and the bonus was only tuned on films.
         bonus = self.year_w * (self.cat.type.to_numpy()[rows] == 'Movie')
-        return self.content(rows) + bonus * np.exp(-gap / self.year_decay)
+        known = pd.notna(self.langs)
+        same = (self.langs[:, None] == self.langs[rows][None, :]) & known[:, None]
+        return self.content(rows) + bonus * np.exp(-gap / self.year_decay) + self.lang_w * same
 
     def profile_scores(self, seed_ids) -> np.ndarray:
         """Mean score of every row against the seeds, aligned to load_catalog() rows. Seeds are not removed."""
@@ -139,3 +149,16 @@ def _quality():
         return _load_quality()
     except (ImportError, FileNotFoundError):
         return None
+
+
+def original_languages(cat, mapping=ROOT / 'data' / 'wikidata.parquet') -> list:
+    """Each row's original language from Wikidata, else from its first production country, else None."""
+    try:
+        w = pd.read_parquet(mapping, columns=['id', 'original_language'])
+    except (OSError, ValueError):
+        w = pd.DataFrame(columns=['id', 'original_language'])
+    first = w.drop_duplicates('id').set_index('id').original_language.map(
+        lambda v: v[0] if v is not None and len(v) else None)
+    found = [first.get(i) for i in cat.id]
+    return [f if isinstance(f, str) else BY_COUNTRY.get(c[0] if len(c) else None)  # pandas may hold NaN, not None
+            for f, c in zip(found, cat.countries)]

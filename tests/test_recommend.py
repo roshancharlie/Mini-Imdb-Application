@@ -2,6 +2,7 @@ import json
 import time
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from mini_imdb.data.catalog import ROOT, load_catalog
@@ -95,3 +96,15 @@ def test_index_ids_match_catalogue():
     if not path.exists():
         pytest.skip('no data/index: run python scripts/build_index.py')
     assert json.loads(path.read_text()) == list(load_catalog().id)
+
+
+def test_same_language_bonus_and_country_fallback(tmp_path):
+    from scipy.sparse import csr_matrix
+    from mini_imdb.recommend.similar import Recommender, original_languages
+    cat = pd.DataFrame({'id': ['a', 'b', 'c', 'd'], 'title': list('ABCD'), 'year': [2000] * 4, 'type': ['Movie'] * 4,
+                        'countries': [['India'], ['India'], ['United States'], []]})
+    pd.DataFrame({'id': ['a', 'c'], 'original_language': [['Tamil'], []]}).to_parquet(tmp_path / 'w.parquet')
+    langs = original_languages(cat, tmp_path / 'w.parquet')
+    assert langs == ['Tamil', 'Hindi', 'English', None]  # Wikidata first, then the country, else unknown
+    R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, langs=['Hindi', 'Hindi', None, None])
+    assert R.scores([0])[:, 0].round(3).tolist() == [1.1, 1.1, 1.0, 1.0]  # unknown never matches unknown
