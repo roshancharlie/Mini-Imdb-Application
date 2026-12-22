@@ -228,6 +228,15 @@ def run(title, data, counts, emb, cand_cat, emb_w=0.35, year_w=0.2, tau=10):
             else:
                 print(f'| 3 frontier, +{step} genres, {fam}: not reached | | | | |')
 
+    def gravity(a, q):                                                          # 4 gravity
+        return S[:, q] + a * data.mass[:, None]
+
+    for a in (0.02, 0.05, 0.1):
+        table.scores('4 gravity, fixed a', a, gravity)
+    table.scores('4 gravity, tuned a', best(data, [0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1.2], gravity), gravity)
+    table.row('4 control: popularity only (no content)',
+              data.measures(data.top(np.repeat(data.mass[:, None], len(test), 1), test)))
+
     return table.base[0]
 
 
