@@ -1,9 +1,10 @@
 """How acclaimed is a title: IMDb's weighted rating, ranked against titles of the same type.
 
 WR = v/(v+m)*R + m/(v+m)*C, with m the median vote count of the matched catalogue and C the mean rating of the type.
-On MovieLens films WR only ties the raw rating (Spearman 0.927 both; no better on low-vote films either). It is
-here to remove flukes (9.8 from 10 votes) that MovieLens has too few ratings to judge. A larger m, or m per type or
-genre, did no better (m >= 3000 was worse).
+On 2,561 MovieLens 32M films (>= 50 ratings) WR ties the raw rating (Spearman 0.927 vs 0.929, bootstrap CI of the
+difference spans 0). WR is here to remove flukes (9.8 from 10 votes) that such films cannot test. m per type or genre
+did no better; a large m (>= 3000) was worse.
+Hidden gems are capped per genre: a single global cap gave as-good films but about 3x as many documentaries.
 A title with no IMDb match counts as v = 0, so WR = C, placed at C's percentile within its type.
 """
 import pandas as pd
@@ -12,7 +13,7 @@ from mini_imdb.data.catalog import canon_genre, load_catalog
 from mini_imdb.data.ratings import load_ratings
 
 GEM_QUANTILE, GEM_MIN_VOTES = 0.75, 1000
-COLUMNS = ['id', 'title', 'type', 'year', 'imdb_rating', 'num_votes', 'score', 'platforms']
+COLUMNS = ['id', 'title', 'year', 'imdb_rating', 'num_votes', 'score', 'platforms']
 
 
 def weighted_rating(rating, votes, prior_mean, m):

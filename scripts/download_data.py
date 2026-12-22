@@ -1,9 +1,10 @@
 """Download the external data sources into data/raw/<source>/ (gitignored).
 
 IMDb's datasets (https://developer.imdb.com/non-commercial-datasets/) are licensed for personal and
-non-commercial use only: never commit them or redistribute them.
+non-commercial use only, and MovieLens for research: never commit or redistribute either.
 """
 import argparse
+import zipfile
 from pathlib import Path
 
 import requests
@@ -32,10 +33,20 @@ def imdb(_args) -> None:
         fetch(f'https://datasets.imdbws.com/{name}', RAW / 'imdb' / name)
 
 
+def movielens(_args) -> None:
+    """MovieLens 32M (local evaluation only, never commit): extracted to data/raw/movielens/ml-32m/."""
+    zip_path = RAW / 'movielens' / 'ml-32m.zip'
+    fetch('https://files.grouplens.org/datasets/movielens/ml-32m.zip', zip_path)
+    with zipfile.ZipFile(zip_path) as z:
+        z.extractall(zip_path.parent)
+    print(f'extracted to {zip_path.parent / "ml-32m"}')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sources = parser.add_subparsers(required=True)
     sources.add_parser('imdb').set_defaults(run=imdb)
+    sources.add_parser('movielens').set_defaults(run=movielens)
     args = parser.parse_args()
     args.run(args)
 
