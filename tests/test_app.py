@@ -101,3 +101,13 @@ def test_filmography_empty_states(people, monkeypatch):
     monkeypatch.delattr(mini_imdb.data, 'people', raising=False)
     assert message('Q7') == app.NO_PEOPLE
     assert app.credits_choices('t').info == app.NO_PEOPLE
+
+
+def test_people_search_choices(people):
+    def search(text):
+        return app.suggest_people(types.SimpleNamespace(input_value=text))
+
+    assert search('an').choices == [('Ann — director', 'Q7'), ('Anna', 'Q9')]
+    assert app.PEOPLE_NAMES['Q9'] == 'Anna'
+    people.search_people = lambda name, limit=10: pytest.fail('one letter is too short to search')
+    search(' a ')

@@ -220,6 +220,21 @@ def credits_choices(title_id):
                        info=None if roles else 'No cast or crew found for this title.')
 
 
+def suggest_people(data: gr.KeyUpData):
+    """Autocomplete for the People tab, like suggest()."""
+    name = data.input_value.strip()
+    if len(name) < 2:
+        return gr.skip()
+    try:
+        from mini_imdb.data import people
+    except ImportError:
+        return gr.Dropdown(choices=[], info=NO_PEOPLE)
+    hits = people.search_people(name, limit=10)
+    PEOPLE_NAMES.update({h['qid']: h['name'] for h in hits})
+    return gr.Dropdown(choices=[(f"{h['name']} — {h['description']}" if h['description'] else h['name'], h['qid'])
+                                for h in hits])
+
+
 def film_view(df, name, industries=(), type_filter='All', role='All', streamable=False):
     """Summary of the whole filmography, and a table of the rows that pass the filters."""
     industry = df['industry'].fillna('Other')
@@ -332,6 +347,11 @@ with gr.Blocks(title='Mini IMDb') as demo:
             ev(show_title, [query, diversity, type_f, plat_f], [details, recs])
         query.change(poster, query, poster_img)
         query.change(review_columns, query, [pos_reviews, neg_reviews])
+
+    with gr.Tab('People'):
+        who = gr.Dropdown(label='Actor or director', choices=[], filterable=True, info='Type at least 2 letters')
+        who.key_up(suggest_people, None, who, trigger_mode='always_last', show_progress='hidden')
+        filmography_view(who)
 
     with gr.Tab('Critically acclaimed'):
         with gr.Row():
