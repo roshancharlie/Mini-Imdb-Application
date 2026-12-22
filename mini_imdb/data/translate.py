@@ -1,5 +1,5 @@
 """Non-English text to English with the `translate` package (MyMemory, anonymous), cached on disk.
-langdetect names the language of sentences.
+fastText's language model, run by mini_imdb.data.langid, names the language.
 
 MyMemory is a third-party web service: whatever is passed to to_english() leaves the machine.
 Anonymous limits: 5,000 characters a day, 500 bytes a request.
@@ -13,8 +13,8 @@ import textwrap
 import unicodedata
 
 import pandas as pd
-from langdetect import DetectorFactory, LangDetectException, detect
 
+from mini_imdb.data import langid
 from mini_imdb.data.catalog import ROOT
 
 CACHE = ROOT / 'data' / 'translations.parquet'
@@ -34,20 +34,22 @@ ENGLISH = set('the a an and of to in is are his her their with for on as when fr
 MARKS = {'es': '¿¡ñ', 'tr': 'ğışİ', 'pt': 'ãõ', 'fr': 'êèœ', 'de': 'ß'}
 
 
-DetectorFactory.seed = 0  # langdetect samples at random: unseeded, the same text can change language between runs
-
-
 def detect_lang(text: str) -> str:
-    """ISO 639-1 code; 'und' for text without letters. The clues below decide whether text is foreign at all;
-    langdetect then names the language of sentences (10+ words). On the catalogue, langdetect alone called
-    1,874 mostly English titles foreign (vs 87), and on titles of 6-9 words it was wrong twice as often as right."""
+    """ISO 639-1 code; 'und' for text without letters.
+
+    The clues below decide whether text is foreign; fastText's lid.176 (mini_imdb.data.langid) names the language
+    when it is fairly sure, and marks long text foreign only when it is very sure. Alone, fastText called 2,406
+    catalogue titles foreign (vs 87): short titles get low confidence ('Evil Eye': es, 0.28).
+    Without the model file, the clues alone decide."""
     guess = _clues(text)
-    if guess in ('en', 'und') or len(re.findall(r'[^\W\d_]+', str(text))) < 10:
+    found = langid.lang(text) if guess != 'und' else None
+    if found is None:
         return guess
-    try:
-        return detect(str(text)).split('-')[0]  # zh-cn -> zh
-    except LangDetectException:
-        return guess
+    code, p = found
+    if guess != 'en':
+        return code if p >= 0.5 else guess
+    sentence = len(re.findall(r'[^\W\d_]+', str(text))) >= 10
+    return code if sentence and p >= 0.9 else 'en'
 
 
 def _clues(text: str) -> str:

@@ -27,7 +27,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 - **Playlist** (`mini_imdb/recommend/playlist.py`): beam search over films that fit the time budget, with a penalty for repeated genres.
 - **Sentiment** (`mini_imdb/reviews/sentiment.py`): TF-IDF (1–2-grams) and logistic regression stored as a 1 MB numpy file. It predicts in under 1 ms with no torch at runtime. `scripts/train_sentiment.py` trains it on IMDb and SST-2 labels plus soft labels from two transformer teachers (RoBERTa-IMDb for whole reviews, DistilBERT-SST-2 for sentences).
 - **Reviews** (`mini_imdb/data/wikipage.py`, `mini_imdb/reviews/store.py`): for a picked title, the app fetches its Wikipedia article with no key, keeps the sentences under Reception or Critical response (skipping box office and awards), and separates aggregator scores from opinions. It also adds IMDb user reviews from the Stanford set, which covers 845 catalogue titles.
-- **Translation** (`mini_imdb/data/translate.py`): non-English titles and descriptions are translated to English with [MyMemory](https://mymemory.translated.net) through the `translate` package, and cached on disk.
+- **Translation** (`mini_imdb/data/translate.py`): non-English titles and descriptions are translated to English with [MyMemory](https://mymemory.translated.net) through the `translate` package, and cached on disk. Rules decide what is foreign; fastText's `lid.176` model, run in NumPy by `mini_imdb/data/langid.py` with no fastText install, names the language.
 - **Open dataset** (`scripts/build_hf_dataset.py`): catalogue plus Wikidata (CC0) and Wikipedia (CC BY-SA) fields and embeddings, published as [roshanmlds/mini-imdb-streaming-titles](https://huggingface.co/datasets/roshanmlds/mini-imdb-streaming-titles) (18,229 titles, CC BY-SA 4.0, no IMDb ratings and no Disney+ rows).
 
 ## Results
@@ -108,6 +108,7 @@ python app.py                                           # http://127.0.0.1:7860
 Optional:
 
 ```bash
+python -m mini_imdb.data.langid                         # fastText language model (126 MB), used by translation
 python -m scripts.translate_catalog                     # English titles (MyMemory, 5,000 free characters/day)
 python scripts/download_data.py movielens               # then: python eval/eval_recommender.py --movielens data/raw/movielens/ml-32m
 python -m eval.eval_search
@@ -142,6 +143,7 @@ notebooks/              the original 2023 notebooks
 | [Stanford Large Movie Review Dataset](https://ai.stanford.edu/~amaas/data/sentiment/) | sentiment training and offline reviews | research use. Downloaded, never committed |
 | [Wikidata](https://www.wikidata.org) / [Wikipedia](https://www.wikipedia.org) | dataset fields; critics' reception and images in the app (linked to the article) | CC0 / CC BY-SA 4.0; only free-licence images are shown |
 | [MyMemory](https://mymemory.translated.net) | translations | free anonymous tier |
+| [fastText lid.176](https://fasttext.cc/docs/en/language-identification.html) | language of a text | CC BY-SA 3.0. Downloaded, never committed |
 
 The app does not scrape IMDb.
 
