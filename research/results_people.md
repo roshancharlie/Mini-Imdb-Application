@@ -1,6 +1,6 @@
 # Cast and director experiments
 
-Scripts: `research/people_*.py`. MovieLens 32M is research-only and was used locally; only aggregates appear here.
+Scripts: `research/people_*.py` (run from the repo root with `data/` present). MovieLens 32M is research-only and was used locally; only aggregates appear here.
 
 ## Collaboration graph (`people_graph.py`)
 
@@ -162,3 +162,73 @@ Descriptive counts over catalogue movies, documentaries excluded, cast and direc
 Of the 50 highest sampled-betweenness people, 8 are also 2-industry bridges by the count rule. Top 15 by betweenness: Anupam Kher, Ben Kingsley, Shabana Azmi, Priyanka Chopra, Ben Foster, Om Puri, James Cosmo, Amitabh Bachchan, Christopher Lee, Samuel L. Jackson, Alfred Molina, Helen Mirren, Frank Welker, Christine Hakim, Alan Tudyk.
 
 Reading: apart from Hollywood - British, the catalogue has only a few dozen true bridges. The names are real people with real cross-industry careers. Sampled betweenness picks a partly different set (it favours very prolific people inside one industry), so use the count rule, which is simpler to explain. Some people have no English Wikidata label, which a name query restricted to en/mul silently drops.
+
+## Careers and "people like X" (`people_careers.py`)
+
+Full Wikidata filmographies of the 300 people with the most catalogue films, so this describes prolific, mostly Hollywood people. Each prediction uses earlier years only.
+
+300 people, 14078 films in their Wikidata filmographies; 2383 are in the catalogue.
+
+| main industry | people | films per person (median) | in catalogue (median) | share in catalogue |
+|---|---|---|---|---|
+| Hollywood | 254 | 64 | 14 | 21% |
+| Bollywood | 37 | 69 | 19 | 24% |
+| British | 3 | 80 | 15 | 13% |
+| Other language | 2 | 93 | 14 | 15% |
+| Other English | 2 | 33 | 16 | 47% |
+| Telugu | 1 | 226 | 19 | 8% |
+| Tamil | 1 | 199 | 18 | 9% |
+
+| predict the next film from | industry hit | genre hit |
+|---|---|---|
+| whole career so far | 89.5% | 47.3% |
+| last 5 films | 89.6% | 42.4% |
+| last film | 83.1% | 26.5% |
+
+Last 5 minus whole career, industry: +0.1% [-0.3%, +0.6%], 296 people.
+
+Last 5 minus whole career, genre: -4.9% [-5.7%, -4.1%], 296 people.
+
+237 people with new co-workers from 2016 on, 300 candidates.
+
+| "people like X" method (uses only films before the split) | new co-workers in the top 10 (mean) | minus baseline [95% CI] |
+|---|---|---|
+| baseline: most prolific in your industry | 0.25 | +0.00 [+0.00, +0.00] |
+| profile cosine (industry+genre+decade) | 0.57 | +0.31 [+0.22, +0.42] |
+| profile cosine within your industry, prolific tie-break | 0.59 | +0.33 [+0.24, +0.43] |
+| friends of friends (Adamic-Adar) | 0.63 | +0.38 [+0.28, +0.48] |
+
+Reading:
+- The catalogue holds about a fifth of a typical person's Wikidata filmography (median 64 films for Hollywood, 14 in the catalogue). "All their movies" needs a live Wikidata query, not the catalogue.
+- Career arcs add nothing for prediction: the last 5 films match the whole career on industry, and are worse on genre.
+- "People like X": friends of friends and the genre-era profile both find more future co-workers than "most prolific in your industry", but it is under 1 in 10, and co-working is only a proxy for likeness.
+
+## Tested
+
+| idea | check | verdict |
+|---|---|---|
+| Collaboration graph features (shared people, shared frequent collaborator, personalised PageRank) | held-out nDCG@10, degree-preserving shuffle control | small real gain, +0.003 to +0.007 on 0.389 |
+| Graph alone instead of content | same | much worse (0.19 to 0.24) |
+| "Explore another industry" through a shared person | MovieLens lift against matched controls | 1.23x; association only; no Indian-film power |
+| Wikidata cast is complete enough for filmographies | against catalogue billed cast | no for South Indian films |
+| Industry bridges exist | counts and sampled betweenness | yes; outside Hollywood-British only a few dozen |
+| Recent career predicts the next film better than the whole career | out-of-time prediction | no: equal on industry, -4.9 points on genre |
+| "People like X" by profile or friends of friends | new co-workers after 2016 | beats the popularity baseline (0.63 and 0.57 vs 0.25 of 10); weak in absolute terms |
+
+## Untested (with the check that would test it)
+
+| idea | check |
+|---|---|
+| "Explore another industry" rail changes what users watch | click or save rate in the app, rail on vs off |
+| Bollywood and South bridges are liked together | the same matched-control lift on a rating set with many Indian-film users |
+| Industries as habitats, people as migrating species | share of each decade's cast new to an industry, using full filmographies of a random (not most-seen) sample, after correcting for Wikidata coverage by decade |
+| Director "genome" (genre and era vector) as a similar-directors list | the same out-of-time co-work test, directors only, with a larger sample |
+| Writer and composer edges (P58, P86) | add to the graph and rerun `people_graph.py` with the shuffle control; composers may matter most for Indian films |
+| Graph feature after the diversity re-ranker, and on TV shows | rerun on `Recommender.similar` top 10; shows have no MovieLens ground truth |
+
+## Recommendation
+
+1. **Filmography pages: union Wikidata with the catalogue's own cast and director names**, and label them "films we know of", not "all films". Wikidata alone misses most billed South Indian cast.
+2. **An "Also from another industry" rail** ("Anupam Kher also in ..."), explained by the shared person, directors first. Cheap, readable, and backed by a 1.23x co-like lift (1.56x for a shared director, 21 people).
+
+Optional: add the frequent-collaborator term (weight 0.05) to the recommender. The gain is real but under 0.01 and needs a person-person matrix at load time, so it is not first in line.

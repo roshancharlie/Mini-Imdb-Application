@@ -12,6 +12,15 @@ from mini_imdb.data.catalog import load_catalog  # noqa: E402
 
 assert Path(wikidata.__file__).is_relative_to(ROOT), 'mini_imdb must come from this checkout (cache location)'
 wikidata.UA = 'mini-imdb/2.0 (portfolio project)'
+_slot = wikidata._throttle
+
+
+def _half_speed():
+    _slot()
+    wikidata._next[0] += 1.75   # 0.5 requests/s: the WDQS budget is shared with other jobs on this machine
+
+
+wikidata._throttle = _half_speed
 
 # Order matters: a South film that also lists Hindi is usually a Hindi dub, so South languages win.
 INDIAN = ['Telugu', 'Tamil', 'Malayalam', 'Kannada', 'Marathi', 'Punjabi', 'Bengali', 'Hindi']
