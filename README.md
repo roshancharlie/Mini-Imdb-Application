@@ -1,44 +1,150 @@
-# Mini Imdb Application: Movie Information, Recommendations, and Reviews Analysis
+# Mini IMDb
 
-The Miniature IMDB Application is a Python-based application built using Streamlit. It allows users to search for movies, view detailed information about them, receive personalized content-based recommendations, and analyze sentiment in movie reviews. The application integrates various components such as the IMDB API, Latent Semantic Analysis (LSA), k-nearest neighbours (KNN), Selenium, TextBlob, and NLTK libraries.
+Search, recommendations and review analysis for **19,679 movies and TV shows** on Netflix, Prime Video and Disney+, in a [Gradio](https://gradio.app) app. Every model in it is measured against real viewer data, and the numbers below come from held-out splits.
 
-# Table of Contents
-- [Methodology](#methodology)
-- [Features](#features)
-- [Installation and Usage](#installation-and-usage)
-- [Acknowledgements](#acknowledgements)
-
-## Methodology
-The Miniature IMDB Application follows a systematic methodology to provide users with movie information, recommendations, and sentiment analysis of movie reviews. The process begins with data ingestion, where movie data is read from a CSV file using the Pandas library. To ensure data completeness, missing director, cast, and country information is imputed using the IMDbPY library and web scraping, leveraging batch processing for efficiency.
-
-After imputing missing data in the text, the data is cleaned by removing unnecessary characters, converting to lowercase, eliminating stopwords, and lemmatizing the words. Simultaneously, the movie data is prepared by encoding features for content-based analysis. The cleaned text data is then vectorized using the CountVectorizer, representing words as numerical vectors. The prepared movie data and vectorized text data form the foundation for building an accurate and effective recommendation system.
-
-For movie recommendations, the application employs a content-based approach. Latent Semantic Analysis (LSA) is chosen to capture latent relationships and semantic meaning within the movie dataset. LSA helps identify similarities in movie content by analyzing the underlying structure of the data. It is particularly effective in uncovering hidden connections between movies based on their shared features and characteristics. The pre-computed data, including content similarity scores and the k-nearest neighbours (KNN) model, is loaded to enable efficient and accurate recommendations.
-
-App development is carried out using the Streamlit library, which provides an intuitive user interface. Selenium and ChromeDriver are utilized for web scraping movie reviews from the IMDb website, ensuring up-to-date and comprehensive review data. The reviews are subjected to sentiment analysis using the TextBlob library and the Natural Language Toolkit (NLTK) SentimentIntensityAnalyzer. This analysis determines the sentiment polarity (positive, negative, or neutral) and subjectivity (subjective or objective) of the movie reviews.
+![Search tab: typo-tolerant search, details and "You may also like"](docs/screenshot-search.png)
 
 ## Features
-1. Movie Information: Users can search for a specific movie and obtain detailed information about it. The application retrieves data from the IMDB API, including the title, cast, poster, plot, year of release, country, and genres. This feature allows users to quickly access comprehensive movie details in a user-friendly format.
-2. Content-Based Recommendations: The application suggests a set of movie recommendations based on the content similarity of the searched movie. Leveraging Latent Semantic Analysis (LSA) and k-nearest neighbours (KNN), it identifies similar movies and presents them alongside their posters. This feature helps users discover new movies based on their interests and preferences.
-3. Review Analysis: The application performs web scraping using Selenium to extract user reviews of the searched movie from the IMDB website. It collects review details such as the author, review date, rating, review title, and review text. The reviews are then subjected to sentiment analysis using the TextBlob library and the NLTK SentimentIntensityAnalyzer. This feature provides insights into the sentiment polarity (positive, negative, or neutral) and subjectivity (subjective or objective) of the movie reviews.
-4. User-Friendly Interface: The app is built using the Streamlit library, which offers a user-friendly interface for seamless interaction. Users can easily search for movies, explore detailed information, view recommendations, and analyze reviews. The interface is designed to be intuitive and accessible to users of all levels of technical proficiency.
 
-## Installation and Usage
-1. Create a folder and open the terminal/command prompt in that directory
-```
+| Tab | What it does |
+|---|---|
+| **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. **Cast and crew filmography** lists everything a director or actor of the title has made (from Wikidata). |
+| **People** | Search any actor or director and see their films and series across industries (Bollywood, South Indian, Hollywood, British and more), with filters for industry, type, role and what you can stream. |
+| **Critically acclaimed** | Top titles by IMDb weighted rating, ranked within movies or shows, with filters for genre, decade and platform, plus a **hidden gems** mode (great but little-known). |
+| **Best watches for you** | Pick 1–3 titles you liked and get 10 picks matched to them, with a hint of quality. Filter by type, by the services you have, or by hidden gems. |
+| **Weekend playlist** | Pick films you liked and how many hours you have. The app fills the time with films ordered opener → main → closer, with a spread of genres and an optional mood. |
+| **Review analyzer** | Pick a movie or series (typos fine) to analyse its reviews, or paste your own. Each review gets positive or negative plus sentiment per aspect (acting, story, visuals, music, pacing). Rotten Tomatoes and Metacritic scores quoted on Wikipedia are shown apart, as facts rather than opinions. |
+
+The app needs no API key: critics' reviews and images come from Wikipedia.
+
+## How it works
+
+- **Catalogue** (`mini_imdb/data/catalog.py`): the three platform files merged into one row per title, year and type, with canonical genres and accent-safe title matching.
+- **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings at weight 0.35. It adds a release-year bonus `0.2·exp(−|Δyear|/10)` and a light diversity re-rank (DPP, 0.05). Every weight was chosen on a tuning half of films and kept only if its gain held up statistically.
+- **Diversity** (`mini_imdb/recommend/diversify.py`): MMR, MSD, DPP, SSD and set-cover re-rankers, written from scratch.
+- **Acclaim** (`mini_imdb/recommend/quality.py`): IMDb weighted rating `v/(v+m)·R + m/(v+m)·C`, as a percentile within movies or within shows, since shows rate about a point higher.
+- **Autocomplete** (`mini_imdb/search/autocomplete.py`): TF-IDF character n-grams pick 500 candidates, then an edit-distance re-rank orders them.
+- **Playlist** (`mini_imdb/recommend/playlist.py`): beam search over films that fit the time budget, with a penalty for repeated genres.
+- **Sentiment** (`mini_imdb/reviews/sentiment.py`): TF-IDF (1–2-grams) and logistic regression stored as a 1 MB numpy file. It predicts in under 1 ms with no torch at runtime. `scripts/train_sentiment.py` trains it on IMDb and SST-2 labels plus soft labels from two transformer teachers (RoBERTa-IMDb for whole reviews, DistilBERT-SST-2 for sentences).
+- **Reviews** (`mini_imdb/data/wikipage.py`, `mini_imdb/reviews/store.py`): for a picked title, the app fetches its Wikipedia article with no key, keeps the sentences under Reception or Critical response (skipping box office and awards), and separates aggregator scores from opinions. It also adds IMDb user reviews from the Stanford set, which covers 845 catalogue titles.
+- **Translation** (`mini_imdb/data/translate.py`): non-English titles and descriptions are translated to English with [MyMemory](https://mymemory.translated.net) through the `translate` package, and cached on disk.
+- **Open dataset** (`scripts/build_hf_dataset.py`): catalogue plus Wikidata (CC0) and Wikipedia (CC BY-SA) fields and embeddings, published as [roshanmlds/mini-imdb-streaming-titles](https://huggingface.co/datasets/roshanmlds/mini-imdb-streaming-titles) (18,229 titles, CC BY-SA 4.0, no IMDb ratings and no Disney+ rows).
+
+## Results
+
+### Recommender vs real co-likes
+
+Ground truth comes from MovieLens 32M users who rated both films 4 or higher (cosine over the two sets of fans, with at least 5 shared fans). The recommender never sees this data. Scores are nDCG@10 on 879 held-out films (`eval/results_recommender.md`).
+
+| System | nDCG@10 | 95% CI |
+|---|---|---|
+| Old app (Count → LSA-15 → KNN) | 0.171 | [0.161, 0.182] |
+| Word-count cosine | 0.225 | [0.214, 0.238] |
+| + bge-small embeddings | 0.243 | [0.231, 0.256] |
+| + year bonus | 0.357 | [0.342, 0.372] |
+| **Shipped** (tuned field weights) | **0.389** | [0.375, 0.404] |
+
+Caveat: much of the gain comes from the year bonus (−0.091 without it). Part of that may be MovieLens users liking films from their own era rather than real similarity. A check limited to users who rated films spanning 20+ release years still found +0.090, but it keeps 90% of users, so it's weak evidence. TV shows aren't evaluated, because MovieLens has none.
+
+### Sentiment
+
+Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (872 short sentences), from `eval/results_sentiment.md`:
+
+| Model | IMDb reviews | SST-2 sentences | Speed |
+|---|---|---|---|
+| Old app (VADER after stop-word removal, which deletes "not") | 0.68–0.70* | — | — |
+| TF-IDF + LR on IMDb labels only | 0.904 | 0.776 | — |
+| **Shipped: + SST-2 labels + distilled teachers (1 MB)** | **0.894** | **0.848** | 0.23 ms per review |
+| Teacher: RoBERTa-IMDb | 0.944 | 0.877 | GPU |
+| Teacher: DistilBERT-SST-2 | 0.890 | 0.911 | GPU |
+
+*on 2 × 1,000 test reviews. The shipped model was chosen on held-out training data with long and short text weighted equally, since the app analyses whole reviews and single critic sentences. It gives up about 1 point on long reviews for 7 points on sentences. Distillation adds about 3 points on sentences over the same setup without teachers, and nothing on long reviews.
+
+### Other checks
+
+- **Autocomplete:** on noisy queries built from real titles, hit@1 is 0.82–0.83 and hit@5 is 0.92 (two seeds), vs 0.47 / 0.51 for prefix matching. p95 latency is 6 ms (`eval/eval_search.py`).
+- **Acclaim:** the weighted rating ties the raw IMDb rating at matching MovieLens preferences (Spearman 0.927 vs 0.929). It stays to stop flukes like 9.8 from 10 votes.
+- **IMDb join:** 76.7% of movies and 75.3% of shows matched. Against MovieLens' own IMDb links, 99.05% agree.
+
+### Ideas borrowed from other fields (`research/`)
+
+| Idea | Result | Used? |
+|---|---|---|
+| Genetic algorithm and simulated annealing for the playlist | 99.25% / 99.85% of the best possible, vs beam's 99.05%, but about 60× slower | No |
+| Exact branch-and-bound playlist | 100%, but worst case grows fast (669 ms seen) | Not yet; needs a time cap |
+| Smith–Waterman alignment (genetics) for search | Ties edit distance and is slower | No |
+| Immune-style negative selection for "less like this" | Small signal, no top-10 gain | No |
+| Ecology's Hill numbers as a diversity metric | Same ranking of methods as a genre count | Used in evaluation |
+| Heat diffusion on the film graph (physics, Zhou et al. 2010) | +0.008 nDCG on held-out films, but 0.6 fewer genres in the top 10 | No |
+| Tanimoto word-set similarity (chemistry) | +0.006 alone, −0.022 inside the shipped blend | No |
+| Year-decay curve shapes (exponential, Gaussian, power law) | No difference | Kept exponential |
+| Gravity model, popularity as "mass" | Big nDCG gain, mostly popularity bias: popularity alone beats the content blend without the year bonus | No; at most a "well-known films" option |
+| Family-tree clustering of films (phylogenetics) | +0.002, not significant | No |
+| Temperature sampling for "surprise me" (statistical physics) | −0.003 at T = 0.25, +0.06 genres | Candidate for a surprise button |
+
+## Setup
+
+Python 3.11+.
+
+```bash
 git clone https://github.com/roshancharlie/Mini-Imdb-Application.git
+cd Mini-Imdb-Application
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt                         # the app
+pip install -r requirements-dev.txt                     # also needed to build data, train and test
 ```
-2.  Navigate to the project directory
+
+Build the local data (all of it goes into `data/`, which is gitignored):
+
+```bash
+python scripts/download_data.py imdb                    # IMDb ratings files
+python -c "from mini_imdb.data.ratings import build_ratings; build_ratings()"
+python scripts/build_index.py                           # recommender vectors (uses torch once)
+python -m scripts.fetch_reviews                         # offline reviews (Stanford IMDb set)
+python -m scripts.train_sentiment                       # sentiment model (GPU optional)
+python app.py                                           # http://127.0.0.1:7860
 ```
-cd path/folder/Mini-Imdb-Application
+
+Optional:
+
+```bash
+python -m scripts.translate_catalog                     # English titles (MyMemory, 5,000 free characters/day)
+python scripts/download_data.py movielens               # then: python eval/eval_recommender.py --movielens data/raw/movielens/ml-32m
+python -m eval.eval_search
+pytest -q
 ```
-3. Install the required dependencies
+
+Each tab works without its data and shows the command to build it.
+
+## Project layout
+
 ```
-pip install -r requirements.txt
+app.py                  Gradio app
+mini_imdb/data/         catalogue, IMDb ratings, Wikidata, Wikipedia, translation
+mini_imdb/recommend/    similar titles, diversity re-rankers, playlist, acclaim
+mini_imdb/reviews/      sentiment, mood, review store
+mini_imdb/search/       autocomplete
+scripts/                download, index, train, translate, dataset build
+eval/                   benchmarks and their results
+research/               cross-field experiments and results
+tests/                  pytest suite
+dataset/                Netflix, Prime Video and Disney+ title lists
+notebooks/              the original 2023 notebooks
 ```
-4. Run the application
-```
-streamlit run app.py
-```
-## Acknowledgements
-The Miniature IMDB Application utilizes the IMDB API, Streamlit, Selenium, TextBlob, NLTK, and other open-source libraries. We would like to express our gratitude to the developers of these libraries for their valuable contributions. If you encounter any issues or have any suggestions, please open an issue on the GitHub repository.
+
+## Data and licences
+
+| Source | Used for | Licence and terms |
+|---|---|---|
+| Netflix / Prime Video / Disney+ title lists (Kaggle, in `dataset/`) | catalogue | per each dataset's Kaggle page. Disney+ rows are left out of the public dataset build |
+| [IMDb non-commercial datasets](https://developer.imdb.com/non-commercial-datasets/) | ratings, votes | personal and non-commercial use only. Downloaded, never committed |
+| [MovieLens 32M](https://grouplens.org/datasets/movielens/) | evaluation only | research use. Downloaded, never committed |
+| [Stanford Large Movie Review Dataset](https://ai.stanford.edu/~amaas/data/sentiment/) | sentiment training and offline reviews | research use. Downloaded, never committed |
+| [Wikidata](https://www.wikidata.org) / [Wikipedia](https://www.wikipedia.org) | dataset fields; critics' reception and images in the app (linked to the article) | CC0 / CC BY-SA 4.0; only free-licence images are shown |
+| [MyMemory](https://mymemory.translated.net) | translations | free anonymous tier |
+
+The app does not scrape IMDb.
+
+## Licence
+
+Code is under the Apache License 2.0 (see `LICENSE`). Data keeps its own licence, listed above.

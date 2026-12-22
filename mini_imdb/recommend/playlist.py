@@ -1,0 +1,144 @@
+"""'Best watches for you' and 'Next weekend playlist'.
+
+A score is similarity to the seed titles times quality. The playlist is a knapsack over minutes (beam search)
+that maximises score x minutes, discounting films whose genres repeat, then orders the night as an arc.
+"""
+import numpy as np
+import pandas as pd
+
+from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
+from mini_imdb.recommend.similar import _VARIANT
+
+_NOT_GENRES = {'international', 'independent', 'special interest', 'british', 'spanish-language', 'korean',
+               'arthouse', 'classic', 'cult', 'classic & cult'}  # say where or what kind, not what the film is about
+_MIN_FILM, _MAX_FILM = 60, 240  # shorts and marathon cuts make a poor film night
+_POOL, _BEAM, _REPEAT_PENALTY = 60, 200, 0.3
+
+
+def _name(title):
+    """One name for a film and its "(4K UHD)" or dubbed listings."""
+    return norm_title(_VARIANT.sub('', title)) or title
+
+
+def _scores(cat, seed_ids, rec, quality):
+    """(score, quality) per catalogue row, plus reason(row). No known seeds: quality alone."""
+    if quality is None:
+        from mini_imdb.recommend.quality import quality_scores
+        quality = quality_scores(cat)
+    q = quality.reindex(cat.id).fillna(0).to_numpy(float)
+    title = dict(zip(cat.id, cat.title))
+    seeds = [s for s in dict.fromkeys(seed_ids) if s in title]
+    if not seeds:
+        return q, q, lambda i: 'highly rated pick'
+    if rec is None:
+        from mini_imdb.recommend.similar import Recommender
+        rec = Recommender.load()
+    rel = np.clip(np.nan_to_num(rec.profile_scores(seeds)), 0, None)
+    per_seed = np.array([rec.profile_scores([s]) for s in seeds])
+    return rel / (rel.max() or 1) * q, q, lambda i: f'close to {title[seeds[per_seed[:, i].argmax()]]}'
+
+
+def _allowed(cat, seed_ids, types, platforms):
+    ok = np.ones(len(cat), bool)
+    if types:
+        ok &= cat.type.isin(types).to_numpy()
+    if platforms:
+        ok &= cat.platforms.map(lambda p: not set(p).isdisjoint(platforms)).to_numpy(bool)
+    seed_titles = {_name(t) for t in cat.title[cat.id.isin(seed_ids)]}
+    return ok & ~cat.title.map(_name).isin(seed_titles).to_numpy()
+
+
+def _top(cat, score, ok, k):
+    """Row numbers of the k best allowed rows, one per title."""
+    out, seen = [], set()
+    for i in np.argsort(-score, kind='stable'):
+        if len(out) >= k or score[i] <= 0:
+            break
+        name = _name(cat.title.iat[i])
+        if ok[i] and name not in seen:
+            out.append(int(i))
+            seen.add(name)
+    return out
+
+
+def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, rec=None, quality=None,
+                 votes=None) -> list[tuple[str, float, str]]:
+    """Top k (id, score, reason) for someone who liked seed_ids.
+
+    hidden_gems discounts titles with many votes (votes: Series id -> num_votes, default data/ratings.parquet);
+    titles with no vote count are treated as popular, and without any ratings file the flag changes nothing.
+    """
+    cat = load_catalog()
+    score, _, reason = _scores(cat, seed_ids, rec, quality)
+    if hidden_gems:
+        path = ROOT / 'data' / 'ratings.parquet'
+        if votes is None and path.exists():
+            votes = pd.read_parquet(path).set_index('id').num_votes
+        if votes is not None:
+            popularity = votes.rank(pct=True).reindex(cat.id).fillna(1).to_numpy()
+            score = score * (1 - 0.8 * popularity)
+    rows = _top(cat, score, _allowed(cat, seed_ids, types, platforms), k)
+    return [(cat.id.iat[i], float(score[i]), reason(i)) for i in rows]
+
+
+def _pick(pool, score, minutes, genres, budget):
+    """Beam-search knapsack over pool (best first); returns the chosen rows."""
+    states = [(0.0, 0, ())]  # value, minutes used, rows
+    for i in pool:
+        grown = []
+        for value, used, rows in states:
+            if used + minutes[i] > budget:
+                continue
+            repeat = max((len(genres[i] & genres[j]) / max(1, len(genres[i] | genres[j])) for j in rows), default=0)
+            gain = score[i] * (1 - _REPEAT_PENALTY * repeat) * minutes[i]
+            grown.append((value + gain, used + minutes[i], rows + (i,)))
+        states = sorted(states + grown, key=lambda s: -s[0])[:_BEAM]
+    varied = (r for _, _, r in states if len(r) < 3 or len(set().union(*(genres[i] for i in r))) > 1)
+    return list(next(varied, states[0][2]))
+
+
+def _arc(rows, score, light, uplift):
+    """Order the night: light opener, strongest film in the middle, lighter or uplifting closer."""
+    if len(rows) < 2:
+        return [(i, 'main') for i in rows]
+    main = max(rows, key=lambda i: score[i])
+    rest = [i for i in rows if i != main]
+    closer = max(rest, key=lambda i: light[i] + uplift[i]) if len(rest) > 1 else None
+    before = sorted((i for i in rest if i != closer), key=lambda i: -light[i])
+    order = [(before[0], 'opener')] + [(i, 'build-up') for i in before[1:]] + [(main, 'main')]
+    return order + ([(closer, 'closer')] if closer is not None else [])
+
+
+def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality=0.5, rec=None, quality=None,
+                     moods=None) -> list[dict]:
+    """Films for one weekend within `hours`, as dicts (id, title, minutes, slot, why) in viewing order.
+
+    Movies only: the catalogue gives shows a season count, not a runtime, so they cannot be budgeted.
+    mood is None, 'light', 'tense', 'dark' or 'uplifting'. Returns [] if nothing fits.
+    """
+    if mood not in (None, 'light', 'tense', 'dark', 'uplifting'):
+        raise ValueError(f'unknown mood: {mood!r}')
+    cat = load_catalog()
+    score, q, reason = _scores(cat, seed_ids, rec, quality)
+    if moods is None:
+        from mini_imdb.reviews.mood import mood_scores
+        moods = mood_scores(cat)
+    moods = moods.set_index('id').reindex(cat.id).fillna(0)
+    fit = score if mood is None else score * (0.2 + 0.8 * moods[mood].to_numpy())
+
+    budget = int(hours * 60)
+    minutes = cat.duration_min.fillna(0).to_numpy().round().astype(int)
+    ok = _allowed(cat, seed_ids, ['Movie'], platforms) & (q >= min_quality)
+    ok &= (minutes >= _MIN_FILM) & (minutes <= min(_MAX_FILM, budget))
+    pool = _top(cat, fit, ok, _POOL)
+    if not pool:
+        return []
+    genres = {i: set(cat.genres.iat[i]) - _NOT_GENRES for i in pool}
+    rows = _pick(pool, fit, minutes, genres, budget)
+
+    out = []
+    for i, slot in _arc(rows, fit, moods.light.to_numpy(), moods.uplifting.to_numpy()):
+        why = [reason(i), ', '.join(sorted(genres[i])), f'{mood} mood' if mood else '']
+        out.append({'id': cat.id.iat[i], 'title': cat.title.iat[i], 'minutes': int(minutes[i]), 'slot': slot,
+                    'why': '; '.join(w for w in why if w)})
+    return out

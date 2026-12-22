@@ -1,0 +1,117 @@
+"""The Review analyzer's paths and the filmography view, with reviews, the model and people data replaced."""
+import sys
+import types
+
+import pandas as pd
+import pytest
+
+pytest.importorskip('gradio')
+import app  # noqa: E402
+import mini_imdb.data  # noqa: E402
+from mini_imdb.reviews import sentiment  # noqa: E402
+
+
+@pytest.fixture
+def fake_model(monkeypatch):
+    monkeypatch.setattr(sentiment, 'predict', lambda texts: [('Positive', .9) if 'great' in t else ('Negative', .8)
+                                                             for t in texts])
+    monkeypatch.setattr(sentiment, 'aspects', lambda text: {})
+
+
+def test_picked_title_uses_its_reviews(fake_model, monkeypatch):
+    some_id = app.catalog().index[0]
+    monkeypatch.setattr(app, 'title_reviews', lambda i: (['A great film.', 'A dull one.'], '**Critics\' scores**'))
+    out = app.analyze_reviews('', some_id)
+    assert out.startswith(f"## {app.catalog().loc[some_id].title}") and "Critics' scores" in out
+    assert '1/2 positive' in out
+
+
+def test_pasted_text_wins_over_the_title(fake_model, monkeypatch):
+    monkeypatch.setattr(app, 'title_reviews', lambda i: pytest.fail('title reviews not needed'))
+    assert '1/1 positive' in app.analyze_reviews('Truly great.', app.catalog().index[0])
+
+
+def test_title_without_reviews(fake_model, monkeypatch):
+    monkeypatch.setattr(app, 'title_reviews', lambda i: ([], ''))
+    assert 'No reviews found' in app.analyze_reviews('', app.catalog().index[0])
+    assert 'Pick a movie or series' in app.analyze_reviews('', None)
+
+
+def films():
+    return pd.DataFrame({
+        'work_qid': ['Q1', 'Q2', 'Q3'], 'title': ['New', 'Show', 'Old'],
+        'year': pd.array([2024, None, 1989], dtype='Int64'), 'type': ['Movie', 'TV Show', 'Movie'],
+        'roles': ['director, actor', 'actor', 'actor'], 'industry': ['Bollywood (Hindi)', None, 'Bollywood (Hindi)'],
+        'language': ['Hindi'] * 3, 'country': ['India'] * 3, 'catalogue_id': ['x', None, None],
+        'platforms': [['Netflix', 'Prime Video'], [], []]})
+
+
+@pytest.fixture
+def people(monkeypatch):
+    """A stand-in for mini_imdb.data.people, whether or not the real module exists."""
+    fake = types.SimpleNamespace(
+        credits=lambda i: [{'qid': 'Q7', 'name': 'Ann', 'role': 'director'},
+                           {'qid': 'Q8', 'name': 'Bob', 'role': 'actor'},
+                           {'qid': 'Q7', 'name': 'Ann', 'role': 'actor'}],
+        search_people=lambda name, limit=10: [{'qid': 'Q7', 'name': 'Ann', 'description': 'director'},
+                                              {'qid': 'Q9', 'name': 'Anna', 'description': ''}],
+        filmography=lambda qid: films())
+    monkeypatch.setitem(sys.modules, 'mini_imdb.data.people', fake)
+    monkeypatch.setattr(mini_imdb.data, 'people', fake, raising=False)
+    return fake
+
+
+def test_credits_dropdown(people):
+    assert app.credits_choices('t').choices == [('Ann · director, actor', 'Q7'), ('Bob · actor', 'Q8')]
+    assert app.credits_choices(None).choices == []
+    people.credits = lambda i: []
+    assert 'No cast or crew' in app.credits_choices('t').info
+
+
+def test_filmography_summary_and_table(people):
+    summary, table = app.film_view(films(), 'Ann')
+    assert summary == '**Ann**: 3 films and series, 1989–2024 · Bollywood (Hindi) 2 · Other 1'
+    assert list(table.columns) == app.FILM_COLUMNS
+    assert list(table['Year']) == ['2024', '—', '1989']
+    assert list(table['Where to watch']) == ['Netflix, Prime Video', '—', '—']
+
+
+@pytest.mark.parametrize('filters, titles', [
+    ({'industries': ['Other']}, ['Show']),
+    ({'type_filter': 'Movie'}, ['New', 'Old']),
+    ({'role': 'director'}, ['New']),
+    ({'role': 'actor'}, ['New', 'Show', 'Old']),
+    ({'streamable': True}, ['New']),
+    ({'type_filter': 'TV Show', 'streamable': True}, []),
+])
+def test_filmography_filters(filters, titles):
+    summary, table = app.film_view(films(), 'Ann', **filters)
+    assert list(table['Title']) == titles
+    assert ('Nothing matched' in summary) == (not titles)
+
+
+def test_filmography_empty_states(people, monkeypatch):
+    def message(qid):
+        return app.load_films(qid, 'All', 'All', False)[3]
+
+    assert message(None) == app.PICK_PERSON
+    people.filmography = lambda qid: pd.DataFrame()
+    assert 'No filmography found on Wikidata' in message('Q7')
+    monkeypatch.setitem(sys.modules, 'mini_imdb.data.people', None)
+    monkeypatch.delattr(mini_imdb.data, 'people', raising=False)
+    assert message('Q7') == app.NO_PEOPLE
+    assert app.credits_choices('t').info == app.NO_PEOPLE
+
+
+def test_people_search_choices(people):
+    def search(text):
+        return app.suggest_people(types.SimpleNamespace(input_value=text))
+
+    assert search('an').choices == [('Ann — director', 'Q7'), ('Anna', 'Q9')]
+    assert app.PEOPLE_NAMES['Q9'] == 'Anna'
+    people.search_people = lambda name, limit=10: pytest.fail('one letter is too short to search')
+    search(' a ')
+
+
+def test_unknown_industry_is_other():
+    assert app.film_view(films().assign(industry=''), 'Ann')[0].endswith('Other 3')
