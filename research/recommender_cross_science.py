@@ -237,6 +237,19 @@ def run(title, data, counts, emb, cand_cat, emb_w=0.35, year_w=0.2, tau=10):
     table.row('4 control: popularity only (no content)',
               data.measures(data.top(np.repeat(data.mass[:, None], len(test), 1), test)))
 
+    dist = np.clip(1 - (content + content.T) / 2, 0, None).astype(np.float64)   # 5 phylogeny
+    np.fill_diagonal(dist, 0)
+    tree = linkage(squareform(dist, checks=False), method='average')
+    del dist
+    clades = {m: fcluster(tree, m, criterion='maxclust') for m in (25, 50, 100, 200, 400, 800, 1600, 3200)}
+
+    def sibling(s, q):
+        lab = clades[s[0]]
+        return S[:, q] + s[1] * (lab[:, None] == lab[q][None, :])
+
+    table.scores('5 sibling bonus (number of clades, bonus)',
+                 best(data, list(itertools.product(clades, (0.01, 0.02, 0.05, 0.1, 0.2))), sibling), sibling)
+
     return table.base[0]
 
 
