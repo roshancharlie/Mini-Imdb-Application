@@ -65,41 +65,41 @@ Reading: a film from another industry that shares a person is liked 1.23x as oft
 
 ## Wikidata cast and director coverage (`people_coverage.py`)
 
-Movies, documentaries excluded. Yardstick: the catalogue's billed names, matched on Wikidata label or alias (spelling differences count as misses). Industry comes from Wikidata original language and origin, so the per-industry rows are "given matched"; "Unknown" has no language statement.
+Movies, documentaries excluded. Yardstick: the catalogue's billed names, matched on Wikidata label or alias (spelling differences and people without an en/mul name count as misses; the last column shows the latter is about 1% at most). Industry comes from Wikidata original language and origin, so the rows are "given matched"; "Unknown" has no language statement. The first table is the optimistic view (films matched with people agreeing are selected for having cast data), the second a pessimistic bound.
 
 All matched films
 
-| industry | films | any cast | cast per film (median) | billed top-3 found | billed cast found | director found |
-|---|---|---|---|---|---|---|
-| Hollywood | 4283 | 87% | 9 | 77% | 68% | 93% |
-| Other language | 1240 | 81% | 5 | 58% | 47% | 86% |
-| Bollywood | 725 | 88% | 4 | 69% | 45% | 86% |
-| Unknown | 555 | 33% | 0 | 20% | 15% | 70% |
-| Other English | 493 | 76% | 4 | 56% | 46% | 89% |
-| British | 319 | 83% | 6 | 70% | 63% | 92% |
-| Tamil | 307 | 81% | 1 | 40% | 31% | 71% |
-| Other Indian | 129 | 82% | 2 | 47% | 31% | 70% |
-| Telugu | 103 | 59% | 1 | 39% | 36% | 55% |
-| Korean | 65 | 86% | 4 | 50% | 41% | 55% |
-| Malayalam | 53 | 91% | 9 | 67% | 57% | 60% |
-| Kannada | 20 | 45% | 0 | 17% | 13% | 51% |
+| industry | films | any cast | cast per film (median) | billed top-3 found | billed cast found | director found | cast ids with no en/mul name |
+|---|---|---|---|---|---|---|---|
+| Hollywood | 4283 | 87% | 9 | 77% | 68% | 93% | 0.0% |
+| Other language | 1240 | 81% | 5 | 58% | 47% | 86% | 0.1% |
+| Bollywood | 725 | 88% | 4 | 69% | 45% | 86% | 0.0% |
+| Unknown | 555 | 33% | 0 | 20% | 15% | 70% | 0.1% |
+| Other English | 493 | 76% | 4 | 56% | 46% | 89% | 0.1% |
+| British | 319 | 83% | 6 | 70% | 63% | 92% | 0.0% |
+| Tamil | 307 | 81% | 1 | 40% | 31% | 71% | 1.1% |
+| Other Indian | 129 | 82% | 2 | 47% | 31% | 70% | 0.0% |
+| Telugu | 103 | 59% | 1 | 39% | 36% | 55% | 1.3% |
+| Korean | 65 | 86% | 4 | 50% | 41% | 55% | 0.0% |
+| Malayalam | 53 | 91% | 9 | 67% | 57% | 60% | 0.2% |
+| Kannada | 20 | 45% | 0 | 17% | 13% | 51% | 0.0% |
 
-Only films matched without people agreeing (title+year): the unbiased sample
+Only films matched on title+year, no person agreeing (a pessimistic bound)
 
-| industry | films | any cast | cast per film (median) | billed top-3 found | billed cast found | director found |
-|---|---|---|---|---|---|---|
-| Hollywood | 223 | 55% | 1 | 46% | 40% | 63% |
-| Other language | 124 | 61% | 2 | 39% | 32% | 59% |
-| Unknown | 119 | 8% | 0 | 5% | 4% | 25% |
-| Tamil | 48 | 65% | 1 | 26% | 21% | 46% |
-| Telugu | 43 | 26% | 0 | 17% | 16% | 21% |
-| Bollywood | 40 | 48% | 0 | 34% | 19% | 45% |
-| Other English | 35 | 29% | 0 | 18% | 17% | 44% |
-| British | 30 | 60% | 7 | 60% | 60% | 68% |
-| Korean | 20 | 60% | 1 | 3% | 2% | 10% |
-| Other Indian | 15 | 40% | 0 | 20% | 19% | 29% |
-| Malayalam | 9 | 56% | 1 | 30% | 22% | 33% |
-| Kannada | 6 | 33% | 0 | 28% | 23% | 33% |
+| industry | films | any cast | cast per film (median) | billed top-3 found | billed cast found | director found | cast ids with no en/mul name |
+|---|---|---|---|---|---|---|---|
+| Unknown | 104 | 2% | 0 | 0% | 0% | 15% | 0.0% |
+| Hollywood | 103 | 18% | 0 | 1% | 0% | 21% | 0.0% |
+| Other language | 60 | 28% | 0 | 4% | 3% | 16% | 0.0% |
+| Telugu | 32 | 3% | 0 | 0% | 0% | 0% | 0.0% |
+| Other English | 26 | 8% | 0 | 1% | 1% | 22% | 0.0% |
+| Tamil | 26 | 38% | 0 | 4% | 2% | 12% | 0.0% |
+| Bollywood | 22 | 18% | 0 | 2% | 1% | 5% | 0.0% |
+| Korean | 19 | 58% | 1 | 4% | 2% | 11% | 0.0% |
+| British | 10 | 0% | 0 | 0% | 0% | 0% | 0.0% |
+| Other Indian | 10 | 20% | 0 | 0% | 0% | 11% | 0.0% |
+| Malayalam | 5 | 20% | 0 | 0% | 0% | 20% | 0.0% |
+| Kannada | 4 | 0% | 0 | 0% | 0% | 0% | 0.0% |
 
 | catalogue country (first) | movies | matched to Wikidata |
 |---|---|---|
@@ -109,7 +109,7 @@ Only films matched without people agreeing (title+year): the unbiased sample
 | South Korea | 46 | 89% |
 | (none) | 7757 | 45% |
 
-Reading: Indian and especially South Indian films have far thinner Wikidata cast than Hollywood (Tamil: median 1 cast statement, 40% of billed top-3; Hollywood 9 and 77%). A Wikidata-only filmography will silently miss films. Union it with the catalogue's own cast and director names. Films matched with people agreeing are selected for having cast data, which is why the second table is much lower.
+Reading: Tamil, Telugu and Kannada films have far thinner Wikidata cast than Hollywood (Tamil: median 1 cast statement, 40% of billed top-3; Hollywood 9 and 77%). Malayalam is close to Hollywood on cast (median 9, 67%, only 53 films). A Wikidata-only filmography will silently miss films.
 
 ## Cross-industry bridges (`people_bridges.py`)
 
@@ -210,7 +210,7 @@ Reading:
 | Collaboration graph features (shared people, shared frequent collaborator, personalised PageRank) | held-out nDCG@10, degree-preserving shuffle control | small real gain, +0.003 to +0.007 on 0.389 |
 | Graph alone instead of content | same | much worse (0.19 to 0.24) |
 | "Explore another industry" through a shared person | MovieLens lift against matched controls | 1.23x; association only; no Indian-film power |
-| Wikidata cast is complete enough for filmographies | against catalogue billed cast | no for South Indian films |
+| Wikidata cast is complete enough for filmographies | against catalogue billed cast | no for Tamil, Telugu and Kannada films |
 | Industry bridges exist | counts and sampled betweenness | yes; outside Hollywood-British only a few dozen |
 | Recent career predicts the next film better than the whole career | out-of-time prediction | no: equal on industry, -4.9 points on genre |
 | "People like X" by profile or friends of friends | new co-workers after 2016 | beats the popularity baseline (0.63 and 0.57 vs 0.25 of 10); weak in absolute terms |
@@ -228,7 +228,7 @@ Reading:
 
 ## Recommendation
 
-1. **Filmography pages: union Wikidata with the catalogue's own cast and director names**, and label them "films we know of", not "all films". Wikidata alone misses most billed South Indian cast.
+1. **Filmography pages: union Wikidata with the catalogue's own cast and director names**, and label them "films we know of", not "all films". Wikidata alone misses most billed Tamil, Telugu and Kannada cast.
 2. **An "Also from another industry" rail** ("Anupam Kher also in ..."), explained by the shared person, directors first. Cheap, readable, and backed by a 1.23x co-like lift (1.56x for a shared director, 21 people).
 
 Optional: add the frequent-collaborator term (weight 0.05) to the recommender. The gain is real but under 0.01 and needs a person-person matrix at load time, so it is not first in line.

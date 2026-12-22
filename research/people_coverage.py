@@ -22,8 +22,8 @@ def found(billed, ids):
 
 rows = []
 for f in films.itertuples():
-    rows.append({'industry': f.industry, 'loose': f.match_method != 'title+people', 'n_cast': len(f.cast_ids),
-                 'any_cast': bool(f.cast_ids), 'any_dir': bool(f.director_ids),
+    rows.append({'industry': f.industry, 'loose': f.match_method == 'title+year', 'n_cast': len(f.cast_ids),
+                 'unnamed': sum(p not in names for p in f.cast_ids), 'any_cast': bool(f.cast_ids), 'any_dir': bool(f.director_ids),
                  'top3': found(f.cast[:3], f.cast_ids), 'all': found(f.cast, f.cast_ids),
                  'dir': found(f.directors, f.director_ids)})
 d = pd.DataFrame(rows).astype({'top3': float, 'all': float, 'dir': float})
@@ -31,14 +31,14 @@ d = pd.DataFrame(rows).astype({'top3': float, 'all': float, 'dir': float})
 
 def table(data, label):
     print(f'\n{label}\n\n| industry | films | any cast | cast per film (median) | billed top-3 found | '
-          'billed cast found | director found |\n|---|---|---|---|---|---|---|')
+          'billed cast found | director found | cast ids with no en/mul name |\n|---|---|---|---|---|---|---|---|')
     for name, g in sorted(data.groupby('industry'), key=lambda x: -len(x[1])):
         print(f'| {name} | {len(g)} | {g.any_cast.mean():.0%} | {g.n_cast.median():.0f} | {g.top3.mean():.0%} '
-              f'| {g["all"].mean():.0%} | {g["dir"].mean():.0%} |')
+              f'| {g["all"].mean():.0%} | {g["dir"].mean():.0%} | {g.unnamed.sum() / max(g.n_cast.sum(), 1):.1%} |')
 
 
 table(d, 'All matched films')
-table(d[d.loose], 'Only films matched without people agreeing (title+year): the unbiased sample')
+table(d[d.loose], 'Only films matched on title+year, no person agreeing (a pessimistic bound)')
 
 # Match rate cannot be split by language (unmatched titles have none), so split by catalogue country.
 cat = load_catalog()
