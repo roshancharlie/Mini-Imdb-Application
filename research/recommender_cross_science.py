@@ -260,6 +260,8 @@ def run(title, data, counts, emb, cand_cat, emb_w=0.35, year_w=0.2, tau=10):
             runs.append(data.measures(np.take_along_axis(pool, np.argsort(-key, axis=0)[:K], 0)))
         table.row(f'6 surprise me, T = {temp} x score spread, top-50 pool, 5 seeds', np.mean(runs, axis=0))
 
+    idf = cosine(TfidfTransformer().fit_transform(counts))                      # 7 information theory
+    table.scores('7 surprisal (IDF) weighted counts (emb, w, decay)', best(data, grid3, hybrid(idf)), hybrid(idf))
     return table.base[0]
 
 
