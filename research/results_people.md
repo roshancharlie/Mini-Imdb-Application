@@ -196,14 +196,14 @@ Last 5 minus whole career, genre: -4.9% [-5.7%, -4.1%], 296 people.
 
 | "people like X" method (uses only films before the split) | new co-workers in the top 10 (mean) | minus baseline [95% CI] |
 |---|---|---|
-| baseline: most prolific in your industry | 0.25 | +0.00 [+0.00, +0.00] |
-| profile cosine (industry+genre+decade) | 0.57 | +0.31 [+0.22, +0.42] |
-| profile cosine within your industry, prolific tie-break | 0.59 | +0.33 [+0.24, +0.43] |
-| friends of friends (Adamic-Adar) | 0.63 | +0.38 [+0.28, +0.48] |
+| baseline: most prolific in your industry | 0.24 | +0.00 [+0.00, +0.00] |
+| profile cosine (industry+genre+decade) | 0.57 | +0.32 [+0.23, +0.43] |
+| profile cosine within your industry, prolific tie-break | 0.57 | +0.33 [+0.24, +0.43] |
+| friends of friends (Adamic-Adar) | 0.62 | +0.38 [+0.29, +0.49] |
 
 Reading:
 - The catalogue holds about a fifth of a typical person's Wikidata filmography (median 64 films for Hollywood, 14 in the catalogue). "All their movies" needs a live Wikidata query, not the catalogue.
-- Career arcs add nothing for prediction: the last 5 films match the whole career on industry, and are worse on genre.
+- A last-5-films window did not beat the whole career at predicting the next film: equal on industry, worse on genre (ties in the short windows are broken by id order, which hurts them).
 - "People like X": friends of friends and the genre-era profile both find more future co-workers than "most prolific in your industry", but it is under 1 in 10, and co-working is only a proxy for likeness.
 
 ## Tested
@@ -216,7 +216,7 @@ Reading:
 | Wikidata cast is complete enough for filmographies | against catalogue billed cast | no for Tamil, Telugu and Kannada films |
 | Industry bridges exist | counts and sampled betweenness | yes; outside Hollywood-British only a few dozen |
 | Recent career predicts the next film better than the whole career | out-of-time prediction | no: equal on industry, -4.9 points on genre |
-| "People like X" by profile or friends of friends | new co-workers after 2016 | beats the popularity baseline (0.63 and 0.57 vs 0.25 of 10); weak in absolute terms |
+| "People like X" by profile or friends of friends | new co-workers after 2016 | beats the popularity baseline (0.62 and 0.57 vs 0.24 of 10); weak in absolute terms |
 
 ## Untested (with the check that would test it)
 

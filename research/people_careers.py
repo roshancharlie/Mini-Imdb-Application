@@ -40,7 +40,11 @@ for d in info.values():
 # How much bigger is a full filmography than what the catalogue can show?
 print(f'{len(work)} people, {len(items)} films in their Wikidata filmographies; '
       f'{len(items & set(films.wikidata_id))} are in the catalogue.\n')
-main = {p: Counter(info[i]['ind'] for i in f if info[i]['ind'] != 'Unknown').most_common(1) for p, f in work.items()}
+def main_industry(found):
+    return {p: Counter(info[i]['ind'] for i in f if info[i]['ind'] != 'Unknown').most_common(1) for p, f in found.items()}
+
+
+main = main_industry(work)
 main = {p: m[0][0] for p, m in main.items() if m}
 here = set(films.wikidata_id)
 print('| main industry | people | films per person (median) | in catalogue (median) | share in catalogue |')
@@ -123,7 +127,8 @@ A = together.astype(np.float32)
 np.fill_diagonal(A, 0)
 adamic = (A / np.log(2 + A.sum(1))) @ A
 size = M.sum(1)
-group = np.array([main.get(p, 'Unknown') for p in people])
+early = main_industry(before)                              # no post-split films
+group = np.array([early[p][0][0] if early.get(p) else 'Unknown' for p in people])
 same = (group[:, None] == group[None, :]).astype(np.float32)
 popular = same * (1 + size)                                # most prolific people of your own industry
 popular /= popular.max()
