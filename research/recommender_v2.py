@@ -112,7 +112,8 @@ class Harness:
             self.say()
 
     def table(self, title, ideas, note=''):
-        """ideas: {name: [(label, score_fn)]}. Each idea's variant is picked on the tuning half of every split."""
+        """ideas: {name: [(label, score_fn)]}, the variant picked on the tuning half of every split.
+        An idea may instead be fit(tune_positions) -> (label, score_fn), fitted afresh on each tuning half."""
         self.head(title, note)
         self.say('| idea | nDCG@10 test (mean of 3 splits) | delta vs shipped per split | 95% CI, split 0 | '
                  'PMI judge: nDCG, delta | coverage | genres | long tail | picked (split 0) |')
@@ -120,10 +121,14 @@ class Harness:
         base = self.measure(self.shipped())
         chosen = {}
         for name, variants in {'shipped': [('-', self.shipped)], **ideas}.items():
-            found = [(label, fn, self.measure(fn())) for label, fn in variants]
+            if not callable(variants):
+                found = [(label, fn, self.measure(fn())) for label, fn in variants]
             test, deltas, pmi, dpmi = [], [], [], []
             for s, perm in enumerate(self.halves):
                 tune, held = perm[::2], perm[1::2]
+                if callable(variants):
+                    label, fn = variants(tune)
+                    found = [(label, fn, self.measure(fn()))]
                 label, fn, r = max(found, key=lambda v: v[2]['cos'][tune].mean())
                 d = r['cos'][held] - base['cos'][held]
                 test.append(r['cos'][held].mean())
@@ -279,7 +284,317 @@ def by_popularity(h, results, base):
     h.say()
 
 
-EXPERIMENTS = {'judge': judge, 'plot': plot}
+def count_channel(h, cat, **kw):
+    """Candidate x query cosine of the shipped count recipe built from a changed catalogue."""
+    import build_index
+    from sklearn.preprocessing import normalize
+    return h.cos(normalize(build_index.count_matrix(cat, **kw)))
+
+
+def cast(h):
+    """Wikipedia infobox "starring" names as extra cast."""
+    import build_index
+    star = pd.read_parquet(h.a.data / 'starring.parquet').sort_values(['id', 'order'])
+    star = star.groupby('id').name.agg(list)
+    key = lambda n: build_index._names([n]).lower()
+
+    def merged(top, only_missing=False):
+        col = []
+        for i, c in zip(h.cat.id, h.cat.cast):
+            mine = c[:3]
+            have = {key(n) for n in c}
+            extra = [] if only_missing and mine else [n for n in star.get(i, [])[:top] if key(n) not in have]
+            col.append(mine + extra)
+        return h.cat.assign(cast=pd.Series(col, index=h.cat.index))
+
+    ids = h.rec.ids[h.cand]
+    lacking = h.cat.cast.iloc[h.cand].map(len).to_numpy() == 0
+    note = (f'{np.mean([i in star.index for i in ids]):.0%} of judged films have infobox names; '
+            f'{lacking.mean():.0%} have no platform cast.')
+    fill = count_channel(h, merged(10, True), cast_top=None)
+    ideas = {'infobox cast only where the platform has none (top 10)': [('-', lambda: h.shipped(counts=fill))]}
+    ideas['infobox cast added to the count words'] = [
+        (f'top {t}', lambda C=count_channel(h, merged(t), cast_top=None): h.shipped(counts=C)) for t in (3, 5, 10)]
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.preprocessing import normalize
+    channel = []
+    for t in (3, 5, 10):
+        X = CountVectorizer(analyzer=lambda names: [key(n) for n in names], binary=True).fit_transform(merged(t).cast)
+        C = h.cos(normalize(X.astype(np.float32)))
+        channel += [(f'top {t} w {w}', lambda C=C, w=w: h.shipped() + w * C) for w in (0.05, 0.1, 0.2)]
+    ideas['separate cast-overlap channel'] = channel
+    h.table('3. Infobox cast', ideas, note)
+
+
+def field_channels(h):
+    """One cosine per field, so each field has its own length normalisation; raw, TF-IDF and BM25 versions."""
+    import build_index
+    from sklearn.feature_extraction.text import CountVectorizer, TfidfTransformer
+    from sklearn.preprocessing import normalize
+    raw, tfidf, bm25 = {}, {}, None
+    for name, text in build_index.fields(h.cat).items():
+        if not build_index.WEIGHTS[name]:
+            continue
+        X = CountVectorizer(stop_words='english').fit_transform(text).astype(np.float32)
+        raw[name] = h.cos(normalize(X))
+        tfidf[name] = h.cos(TfidfTransformer(sublinear_tf=True).fit_transform(X))
+        if name == 'description':
+            X = X.tocsr()
+            n, length = X.shape[0], np.asarray(X.sum(1)).ravel()
+            df = np.bincount(X.indices, minlength=X.shape[1])
+            idf = np.log1p((n - df + 0.5) / (df + 0.5)).astype(np.float32)
+            D = X.copy()
+            norm = np.repeat(1.2 * (0.25 + 0.75 * length / length.mean()), np.diff(X.indptr))
+            D.data = D.data * 2.2 / (D.data + norm) * idf[D.indices]
+            S = (D[h.cand] @ (X[h.q_rows] > 0).astype(np.float32).T).toarray()
+            # BM25 is not a cosine: scale each query's column by its own self-score.
+            bm25 = (S / np.maximum(S[h.queries, np.arange(h.m)], 1e-9)).astype(np.float32)
+    return raw, tfidf, bm25
+
+
+def ascent(h, channels, start, tune, rounds=3):
+    """Coordinate ascent on the tuning half over non-negative channel weights."""
+    sub_gain = h.judges['cos'][:, tune]
+    cols = {k: C[:, tune] for k, C in channels.items()}
+    q = h.queries[tune]
+
+    def value(w):
+        S = sum(w[k] * cols[k] for k in cols if w[k])
+        S[q, np.arange(len(q))] = -np.inf
+        return ev.ndcg(ev.top_k(S), sub_gain).mean()
+
+    w, best = dict(start), value(start)
+    for _ in range(rounds):
+        for k in w:
+            for trial in (0, w[k] * 0.6, w[k] * 1.6 or 0.05):
+                new = {**w, k: trial}
+                score = value(new)
+                if score > best + 1e-4:
+                    w, best = new, score
+    return w
+
+
+def weighting(h):
+    raw, tfidf, bm25 = field_channels(h)
+    start = dict(description=0.25, genres=0.2, type=0.0, age_rating=0.1, country=0.05, cast=0.1, directors=0.1,
+                 emb=0.35, year=0.2)
+    ideas = {}
+    for name, fields in [('per-field cosines, raw counts, tuned weights', raw),
+                         ('per-field cosines, sublinear TF-IDF, tuned weights', tfidf),
+                         ('same, description by BM25', {**tfidf, 'description': bm25})]:
+        channels = {**fields, 'emb': h.emb, 'year': h.year}
+
+        def fit(tune, channels=channels):
+            w = ascent(h, channels, {k: start[k] for k in channels}, tune)
+            return (' '.join(f'{k} {v:.2g}' for k, v in w.items() if v),
+                    lambda: sum(v * channels[k] for k, v in w.items() if v))
+        ideas[name] = fit
+    for label, C in [('description TF-IDF added to the shipped score', tfidf['description']),
+                     ('description BM25 added to the shipped score', bm25)]:
+        ideas[label] = [(f'w {w}', lambda C=C, w=w: h.shipped() + w * C) for w in (0.02, 0.05, 0.1, 0.2)]
+    h.table('4. Weighting: per-field normalisation, TF-IDF, BM25', ideas)
+
+
+def languages(h):
+    """Original language (Wikidata), else 'unknown'; industry falls back to the first production country."""
+    w = pd.read_parquet(h.a.data / 'wikidata.parquet', columns=['id', 'original_language']).set_index('id')
+    lang = w.original_language.map(lambda v: v[0] if v is not None and len(v) else None)
+    lang = lang[~lang.index.duplicated()].reindex(h.rec.ids)
+    country = h.cat.countries.map(lambda c: c[0] if c else None)
+    by_country = {'India': 'Hindi', 'United States': 'English', 'United Kingdom': 'English', 'Canada': 'English',
+                  'Australia': 'English', 'South Korea': 'Korean', 'Japan': 'Japanese', 'France': 'French',
+                  'Spain': 'Spanish', 'Mexico': 'Spanish'}
+    filled = [a if isinstance(a, str) else by_country.get(b) for a, b in zip(lang, country)]
+    return lang.to_numpy(object), np.array(filled, object)
+
+
+def language(h):
+    lang, filled = languages(h)
+
+    def same(v):
+        a = np.where(pd.isna(v[h.cand]), None, v[h.cand])
+        return ((a[:, None] == a[h.queries][None, :]) & pd.notna(a)[:, None]).astype(np.float32)
+
+    weights = (0.02, 0.05, 0.1, 0.2)
+    ideas = {name: [(f'w {w}', lambda C=C, w=w: h.shipped() + w * C) for w in weights]
+             for name, C in [('same original language (Wikidata only)', same(lang)),
+                             ('same language, filled from country', same(filled))]}
+    chosen = h.table('5. Language match', ideas,
+                     f'Original language is known for {pd.notna(lang[h.cand]).mean():.0%} of judged films, '
+                     f'{pd.notna(filled[h.cand]).mean():.0%} with the country fallback.')
+    group = pd.Series(filled).fillna('unknown')
+    group = group.where(group.isin(['English', 'Hindi', 'Tamil', 'Telugu', 'Malayalam', 'Korean', 'Japanese',
+                                    'French', 'Spanish', 'unknown']), 'other')
+    movies = (h.cat.type == 'Movie').to_numpy()
+    total = group[movies].value_counts()
+    judged = group.iloc[h.cand].value_counts()
+    q = group.iloc[h.q_rows].to_numpy()
+    base = h.measure(h.shipped())
+    r = chosen['same language, filled from country'][2]
+    h.say('Per language (all queries; the bonus uses the split-0 weight):')
+    h.say()
+    h.say('| language | catalogue films | judged films | query films | shipped nDCG@10 [CI] | with bonus, delta [CI] | '
+          'PMI judge, shipped |')
+    h.say('|---|---|---|---|---|---|---|')
+    boot = np.random.default_rng(2)
+    for g in total.index:
+        m = q == g
+        if m.sum() > 1:
+            x, d = base['cos'][m], (r['cos'] - base['cos'])[m]
+            means = x[boot.integers(0, len(x), (2000, len(x)))].mean(1)
+            cells = (f'{x.mean():.3f} [{np.percentile(means, 2.5):.3f}, {np.percentile(means, 97.5):.3f}] | '
+                     f'{d.mean():+.3f} {ci(d)} | {base["pmi"][m].mean():.3f}')
+        else:
+            cells = '- | - | -'
+        h.say(f'| {g} | {total[g]} | {judged.get(g, 0)} | {m.sum()} | {cells} |')
+    h.say()
+    h.flush()
+
+
+def hubness(h):
+    """CSLS (Conneau et al. 2018) and mutual proximity on the content similarity; year bonus added afterwards."""
+    from scipy.stats import norm, skew
+    R = h.rec
+    n = len(R.ids)
+    r10, mu, sd = np.zeros(n, np.float32), np.zeros(n, np.float32), np.zeros(n, np.float32)
+    for start in range(0, n, 1000):
+        rows = np.arange(start, min(start + 1000, n))
+        S = R.content(rows)                                   # catalogue x chunk
+        S[rows, np.arange(len(rows))] = np.nan
+        mu[rows], sd[rows] = np.nanmean(S, 0), np.nanstd(S, 0)
+        S[rows, np.arange(len(rows))] = -1
+        r10[rows] = -np.partition(-S, 10, axis=0)[:10].mean(0)
+
+    def adjust(content, rows, cols, how, beta):
+        if how == 'csls':
+            return content - beta * r10[rows][:, None]
+        if how == 'mp':
+            return (norm.cdf((content - mu[rows][:, None]) / sd[rows][:, None])
+                    * norm.cdf((content - mu[cols][None, :]) / sd[cols][None, :])).astype(np.float32)
+        return content
+
+    content = 0.65 * h.counts + 0.35 * h.emb
+
+    def scorer(how, beta, year_w):
+        return lambda: adjust(content, h.cand, h.q_rows, how, beta) + year_w * h.year
+
+    ideas = {'CSLS': [(f'beta {b} year {y}', scorer('csls', b, y))
+                      for b in (0.1, 0.25, 0.5, 0.75) for y in (0.15, 0.2, 0.3)],
+             'mutual proximity (Gaussian)': [(f'year {y}', scorer('mp', 0, y)) for y in (0.1, 0.2, 0.5, 1, 2)]}
+    chosen = h.table('6. Hubness', ideas)
+
+    # k-occurrence over what users see: every title as a query, movies and shows mixed.
+    everything = np.arange(n)
+    movie = (R.cat.type == 'Movie').to_numpy()
+    years = R.years
+
+    def occurrence(how, beta, year_w):
+        count = np.zeros(n, int)
+        for start in range(0, n, 1000):
+            rows = everything[start:start + 1000]
+            S = adjust(R.content(rows), everything, rows, how, beta)
+            S += (year_w * movie[rows]) * np.exp(-np.abs(years[:, None] - years[rows][None, :]) / 10)
+            S[rows, np.arange(len(rows))] = -np.inf
+            count += np.bincount(ev.top_k(S).ravel(), minlength=n)
+        return count
+
+    def params(label):
+        t = label.split()
+        return dict(zip(t[::2], map(float, t[1::2])))
+
+    c, m = params(chosen['CSLS'][0]), params(chosen['mutual proximity (Gaussian)'][0])
+    h.say(f'k-occurrence over all {n} titles (times each title appears in another title\'s top 10; no variant '
+          'dedupe or DPP):')
+    h.say()
+    h.say('| scoring | skewness | max | top 1% of titles take | never recommended |')
+    h.say('|---|---|---|---|---|')
+    for label, args in [('shipped', ('', 0, 0.2)), ('CSLS', ('csls', c['beta'], c['year'])),
+                        ('mutual proximity', ('mp', 0, m['year']))]:
+        k = occurrence(*args)
+        h.say(f'| {label} | {skew(k):.2f} | {k.max()} | {np.sort(k)[::-1][:n // 100].sum() / k.sum():.1%} | '
+              f'{(k == 0).mean():.1%} |')
+        if label == 'shipped':
+            worst = np.argsort(-k)[:8]
+            hubs = '; '.join(f'{R.cat.title.iat[i]} ({R.years[i]:.0f}) x{k[i]}' for i in worst)
+    h.say()
+    h.say(f'Biggest hubs now: {hubs}.')
+    h.say()
+    h.flush()
+
+
+def cast_overlap(h, lists):
+    """Candidate x query cosine of binary whole-name vectors."""
+    import build_index
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.preprocessing import normalize
+    X = CountVectorizer(analyzer=lambda names: [build_index._names([n]).lower() for n in names],
+                        binary=True).fit_transform(lists)
+    return h.cos(normalize(X.astype(np.float32)))
+
+
+def controls(h):
+    """Are the cast and language gains real, or "films Wikipedia/Wikidata knows are popular"?"""
+    star = pd.read_parquet(h.a.data / 'starring.parquet').sort_values(['id', 'order']).groupby('id').name.agg(list)
+    lang, filled = languages(h)
+    weights = (0.02, 0.05, 0.1, 0.2)
+    add = lambda C: [(f'w {w}', lambda w=w: h.shipped() + w * C) for w in weights]
+    # Another film's starring list, among films that have one.
+    owners = [i for i in h.cat.id if i in star.index]
+    swapped = dict(zip(owners, star.loc[np.random.default_rng(0).permutation(owners)]))
+    union = lambda names: [c[:3] + [n for n in names.get(i, [])[:10] if n not in c[:3]]
+                           for i, c in zip(h.cat.id, h.cat.cast)]
+    has_star = np.array([i in star.index for i in h.rec.ids[h.cand]], np.float32)[:, None]
+    h.table('3b. Cast controls', {
+        'cast channel, platform names only (top 3)': add(cast_overlap(h, [c[:3] for c in h.cat.cast])),
+        'cast channel, platform names only (all)': add(cast_overlap(h, h.cat.cast.tolist())),
+        'cast channel, platform + infobox (top 10)': add(cast_overlap(h, union(star))),
+        'placebo: platform + another film\'s infobox cast': add(cast_overlap(h, union(swapped))),
+        'placebo: bonus for having infobox names at all': add(has_star),
+    })
+    known = pd.notna(lang[h.cand]).astype(np.float32)[:, None]
+    shuffled = filled.copy()
+    have = np.flatnonzero(pd.notna(filled))
+    shuffled[have] = filled[np.random.default_rng(0).permutation(have)]
+
+    def same(v):
+        a = np.where(pd.isna(v[h.cand]), None, v[h.cand])
+        return ((a[:, None] == a[h.queries][None, :]) & pd.notna(a)[:, None]).astype(np.float32)
+
+    h.table('5b. Language controls', {
+        'same language, filled from country': add(same(filled)),
+        'placebo: shuffled languages': add(same(shuffled)),
+        'placebo: bonus for having a Wikidata language at all': add(known),
+    })
+
+
+def covered(h):
+    """Removes the coverage confound: only films that have the metadata are queries, candidates and ideal."""
+    lang, _ = languages(h)
+    star = set(pd.read_parquet(h.a.data / 'starring.parquet').id)
+    a = np.where(pd.isna(lang[h.cand]), None, lang[h.cand])
+    same = ((a[:, None] == a[h.queries][None, :]) & pd.notna(a)[:, None]).astype(np.float32)
+    platform = cast_overlap(h, h.cat.cast.tolist())
+    h.head('3c / 5c. Inside the films that have the metadata (fixed weights, all queries)')
+    h.say('| change | films ranked | queries | shipped | with change | paired diff, 95% CI | PMI judge delta |')
+    h.say('|---|---|---|---|---|---|---|')
+    everyone = np.ones(h.n, bool)
+    for label, C, mask in [('cast channel (platform names) w 0.2', platform, everyone),
+                           ('cast channel (platform names) w 0.2', platform,
+                            np.array([i in star for i in h.rec.ids[h.cand]])),
+                           ('same Wikidata language w 0.1', same, pd.notna(a))]:
+        w = 0.2 if label.startswith('cast') else 0.1
+        q = mask[h.queries]
+        base, new = h.measure(h.shipped(), mask), h.measure(h.shipped() + w * C, mask)
+        d = (new['cos'] - base['cos'])[q]
+        h.say(f'| {label} | {mask.sum()} | {q.sum()} | {base["cos"][q].mean():.3f} | {new["cos"][q].mean():.3f} | '
+              f'{d.mean():+.3f} {ci(d)} | {(new["pmi"] - base["pmi"])[q].mean():+.3f} |')
+    h.say()
+    h.flush()
+
+
+EXPERIMENTS = {'covered': covered, 'judge': judge, 'plot': plot, 'cast': cast, 'controls': controls, 'weighting': weighting,
+               'language': language,
+               'hubness': hubness}
 
 
 def main():
