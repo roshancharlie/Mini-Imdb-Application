@@ -172,3 +172,34 @@ Length of the mean of the unit embeddings: 0.701
   gives 1498 niches (not 1464) and a same-niche bonus of +0.0011 [-0.0021, +0.0043] (not +0.002). Niche membership
   moves with float noise, and the gain in (a) is at the edge of what this data can show. Do not pick D from the
   last column: that would be selecting on the held-out half.
+
+## Spherical k-means as the alternative
+
+`research/niches_kmeans.py`: scikit-learn `MiniBatchKMeans` on unit vectors, and a small version of the E-means
+updates (EMA centroids on a cosine-annealed step, dead centroids revived by splitting the busiest) from Bessa et
+al., arXiv 2611.09501 (own code; faiss not installed). Vectors: text embedding plus language/country one-hot.
+k = titles / 40.
+
+| method | fit s (20k) | clusters | unassigned | median / max size | subjects B3 P / R / F0.5 | AMI | genres F0.5 | best bonus (tune) | tune nDCG@10 | held-out nDCG@10 | minus app baseline, 95% CI |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| graph + consensus (shipped build) | 78 | 1464 | 25.8% | 8 / 60 | 0.511 / 0.468 / 0.502 | 0.113 | 0.115 | 0.02 | 0.3875 | 0.389 | +0.0024 [+0.0007, +0.0041] |
+| MiniBatchKMeans, k=491, seed 0 | 3 | 491 | 0.0% | 30 / 171 | 0.211 / 0.474 / 0.237 | 0.119 | 0.147 | 0.02 | 0.3882 | 0.392 | +0.0058 [+0.0034, +0.0083] |
+| MiniBatchKMeans, k=491, seed 1 | 2 | 491 | 0.0% | 28 / 177 | 0.195 / 0.480 / 0.222 | 0.126 | 0.151 | 0.02 | 0.3879 | 0.389 | +0.0029 [+0.0007, +0.0052] |
+| MiniBatchKMeans, k=491, seed 2 | 4 | 491 | 0.0% | 30 / 181 | 0.204 / 0.473 / 0.230 | 0.114 | 0.147 | 0.02 | 0.3868 | 0.391 | +0.0042 [+0.0019, +0.0067] |
+| EMA + revival, k=491, seed 0 | 23 | 491 | 0.0% | 21 / 151 | 0.180 / 0.481 / 0.206 | 0.123 | 0.167 | 0.02 | 0.3886 | 0.390 | +0.0037 [+0.0012, +0.0061] |
+| EMA + revival, k=491, seed 1 | 24 | 491 | 0.0% | 25 / 144 | 0.184 / 0.480 / 0.210 | 0.131 | 0.167 | 0.02 | 0.3892 | 0.392 | +0.0053 [+0.0026, +0.0079] |
+| EMA + revival, k=491, seed 2 | 29 | 491 | 0.0% | 19 / 166 | 0.182 / 0.486 / 0.208 | 0.139 | 0.170 | 0.02 | 0.3878 | 0.391 | +0.0046 [+0.0020, +0.0071] |
+
+### Fit time at 100,000
+
+- MiniBatchKMeans, k=2500: 45 s (measured)
+- EMA + revival, k=2500: 71 s (measured)
+- graph + consensus: kNN 19 s of 78 s at 19,679; projected to 100,000: 486 s kNN (quadratic) plus at least 303 s for Louvain, split and second pass = about 13 min
+
+- As a ranking signal k-means groups beat the graph niches: +0.003 to +0.006 over three seeds (both variants),
+  against +0.002. On the tuning half, which should choose, the best is EMA seed 1 (0.3892) and every k-means run
+  but one (seed 2, 0.3868) is above the graph's 0.3875. The gaps are of seed-to-seed size.
+- As niches they are worse: every title is forced into a group (no -1), groups reach 180 titles, and subject
+  B-cubed precision is less than half. Not a replacement for `niches.parquet`; a better candidate for the (a) signal.
+- Scale: k-means fits 100k in about a minute; the exact-kNN graph needs about 13 minutes (projection) on this CPU.
+  The 100k k-means timings use jittered copies of the 20k vectors, and both exclude embedding the new titles.
