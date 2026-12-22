@@ -129,6 +129,21 @@ class Table:
                                                                         self.data.test)))
 
 
+def diffusion_operator(content, k, lam):
+    """Zhou et al. 2010 hybrid on a symmetrised k-NN item graph: A_ij / (deg_i^(1-lam) deg_j^lam).
+    lam=1 is mass diffusion (ProbS), lam=0 heat diffusion (HeatS). The paper's graph is users-items; this one
+    is item-item content similarity."""
+    n = len(content)
+    C = np.maximum(content, 0)
+    np.fill_diagonal(C, 0)
+    nb = np.argpartition(-C, k, axis=1)[:, :k]
+    rows = np.repeat(np.arange(n), k)
+    A = csr_matrix((C[rows, nb.ravel()], (rows, nb.ravel())), shape=(n, n))
+    A = A.maximum(A.T)
+    deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1e-9)
+    return (diags(deg ** (lam - 1)) @ A @ diags(deg ** -lam)).astype(np.float32).tocsr()
+
+
 def run(title, data, counts, emb, cand_cat, emb_w=0.35, year_w=0.2, tau=10):
     """All ideas on top of one word-count representation. Returns the baseline's held-out nDCG."""
     C, E = cosine(counts), emb @ emb.T
@@ -159,6 +174,60 @@ def run(title, data, counts, emb, cand_cat, emb_w=0.35, year_w=0.2, tau=10):
     table.scores('2 Tanimoto instead of count cosine (emb, w, decay)', best(data, grid3, hybrid(T)), hybrid(T))
     del T
 
+    # 3 physics: spread the query's 100 best scores over the item graph, blend with the score itself
+    seed = np.zeros_like(S)
+    np.fill_diagonal(S, -np.inf)
+    near = np.argpartition(-S, 100, axis=0)[:100]
+    np.put_along_axis(seed, near, np.take_along_axis(S, near, 0), 0)
+    np.fill_diagonal(S, 0)
+    rel = S / S.max(0)
+    ops = {(k, lam): diffusion_operator(content, k, lam) for k in (10, 30) for lam in (0, 0.25, 0.5, 0.75, 1)}
+    spread = {}
+
+    def diffused(s, q):
+        k, lam, steps, alpha = s
+        if (k, lam, steps) not in spread:
+            f = seed
+            for _ in range(steps):
+                f = ops[k, lam] @ f
+            np.fill_diagonal(f, 0)
+            spread[k, lam, steps] = f / np.maximum(f.max(0), 1e-12)
+        return (1 - alpha) * rel[:, q] + alpha * spread[k, lam, steps][:, q]
+
+    settings = [(k, lam, steps, a) for (k, lam), steps, a in
+                itertools.product(ops, (1, 2), (0.05, 0.1, 0.2, 0.4, 0.7, 1.0))]
+    table.scores('3 diffusion, most accurate (k, lambda, steps, alpha)', best(data, settings, diffused), diffused)
+
+    # Frontier: at each diversity target, the most accurate tuning-half setting of diffusion and of the repo's
+    # re-rankers (the app already ships DPP).
+    R = Recommender(cand_cat, counts, emb, emb_w=emb_w)
+    pools = np.argsort(-np.where(np.eye(n, dtype=bool), -np.inf, S), axis=0, kind='stable')[:50]
+
+    def reranked(s, q):
+        name, d = s
+        return np.array([pools[R.rerank(pools[:, j], S[pools[:, j], j], K, d, name), j] for j in q]).T
+
+    tune = data.tune
+    families = {'diffusion': (settings, lambda s, q: data.top(diffused(s, q), q)),
+                'MMR/DPP/MSD re-rank': ([(a, d) for a in ('mmr', 'dpp', 'msd') for d in (0.05, 0.1, 0.2, 0.3, 0.5)],
+                                        reranked)}
+    frontier = {}
+    for fam, (candidates, top) in families.items():
+        found = []
+        for s in candidates:
+            t = top(s, tune)
+            found.append((data.acc(t, tune).mean(), data.hill(t).mean(), s))
+        frontier[fam] = found
+    start = data.hill(data.top(S[:, tune], tune)).mean()
+    for step in (0.25, 0.5, 1.0):
+        for fam, found in frontier.items():
+            ok = [f for f in found if f[1] >= start + step]
+            if ok:
+                s = max(ok, key=lambda f: f[0])[2]
+                table.row(f'3 frontier, +{step} genres, {fam}: {s}', data.measures(families[fam][1](s, test)))
+            else:
+                print(f'| 3 frontier, +{step} genres, {fam}: not reached | | | | |')
+
     return table.base[0]
 
 
@@ -166,6 +235,9 @@ def self_check():
     d = Data.__new__(Data)
     d.genres = np.eye(2, dtype=np.float32)
     assert np.allclose(d.hill(np.array([[0, 0], [0, 1]])), [1, 2])
+    sim = np.random.default_rng(0).random((20, 20))
+    assert np.allclose(diffusion_operator(sim, 3, 1).sum(0), 1, atol=1e-5)   # mass diffusion conserves mass
+    assert np.allclose(diffusion_operator(sim, 3, 0).sum(1), 1, atol=1e-5)   # heat diffusion averages
     assert np.isclose(tanimoto(csr_matrix([[2, 1, 0], [1, 0, 1]]))[0, 1], 1 / 3)
 
 
