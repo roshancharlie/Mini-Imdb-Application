@@ -66,22 +66,6 @@ Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (8
 - **Acclaim:** the weighted rating ties the raw IMDb rating at matching MovieLens preferences (Spearman 0.927 vs 0.929). It stays to stop flukes like 9.8 from 10 votes.
 - **IMDb join:** 76.7% of movies and 75.3% of shows matched. Against MovieLens' own IMDb links, 99.05% agree.
 
-### Ideas borrowed from other fields (`research/`)
-
-| Idea | Result | Used? |
-|---|---|---|
-| Genetic algorithm and simulated annealing for the playlist | 99.25% / 99.85% of the best possible, vs beam's 99.05%, but about 60× slower | No |
-| Exact branch-and-bound playlist | 100%, but worst case grows fast (669 ms seen) | Not yet; needs a time cap |
-| Smith–Waterman alignment (genetics) for search | Ties edit distance and is slower | No |
-| Immune-style negative selection for "less like this" | Small signal, no top-10 gain | No |
-| Ecology's Hill numbers as a diversity metric | Same ranking of methods as a genre count | Used in evaluation |
-| Heat diffusion on the film graph (physics, Zhou et al. 2010) | +0.008 nDCG on held-out films, but 0.6 fewer genres in the top 10 | No |
-| Tanimoto word-set similarity (chemistry) | +0.006 alone, −0.022 inside the shipped blend | No |
-| Year-decay curve shapes (exponential, Gaussian, power law) | No difference | Kept exponential |
-| Gravity model, popularity as "mass" | Big nDCG gain, mostly popularity bias: popularity alone beats the content blend without the year bonus | No; at most a "well-known films" option |
-| Family-tree clustering of films (phylogenetics) | +0.002, not significant | No |
-| Temperature sampling for "surprise me" (statistical physics) | −0.003 at T = 0.25, +0.06 genres | Candidate for a surprise button |
-
 ## Setup
 
 Python 3.11+.
