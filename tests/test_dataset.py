@@ -65,6 +65,7 @@ def test_fuzzy_needs_the_same_numbers_and_people(monkeypatch):
 
 
 def test_disney_rows_are_left_out():
+    pytest.importorskip('mwparserfromhell')  # the build script imports the article parser
     from scripts.build_hf_dataset import open_rows
     cat = pd.DataFrame({'platforms': [['Netflix'], ['Disney+'], ['Disney+', 'Netflix']]})
     assert open_rows(cat).platforms.tolist() == [['Netflix']]
