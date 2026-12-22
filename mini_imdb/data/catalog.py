@@ -64,12 +64,8 @@ def _slug(s: str) -> str:
 
 @lru_cache(maxsize=1)
 def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
-    """One row per title. Columns:
-    id (str, stable), title, year (int), type ('Movie' | 'TV Show'), genres (list[str], canonical),
-    genres_raw (list[str]), description, cast (list[str]), directors (list[str]), countries (list[str]),
-    age_rating (str), duration_min (float, NaN for shows), seasons (float, NaN for movies),
-    platforms (list[str]), key (norm_title|year|type, the join key).
-    """
+    """One row per title. `id` is stable, `key` (norm_title|year|type) is the join key; list columns hold strings.
+    `duration_min` is NaN for shows, `seasons` for movies."""
     d = Path(dataset_dir) if dataset_dir else ROOT / 'dataset'
     frames = []
     for platform, fname in SOURCES.items():

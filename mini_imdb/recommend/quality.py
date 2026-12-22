@@ -21,12 +21,8 @@ def weighted_rating(rating, votes, prior_mean, m):
 
 
 def _rated() -> tuple[pd.DataFrame, pd.Series]:
-    """(matched catalogue rows with `score`, each type's score for an unmatched title).
-
-    `score` is WR's percentile within Movies or TV Shows.
-
-    Within type because IMDb rates shows about a point higher than films, so raw WR fills a mixed list with shows.
-    """
+    """(matched rows with `score`, per-type score for an unmatched title). `score` is WR's percentile within type:
+    IMDb rates shows about a point higher than films."""
     d = load_catalog().merge(load_ratings(), on='id')
     once = d.drop_duplicates('imdb_id')  # "(4K UHD)" and dubbed listings share one IMDb entry
     mean = once.groupby('type')['imdb_rating'].mean()

@@ -84,11 +84,8 @@ STRATEGIES = {'mmr': _mmr, 'msd': _msd, 'dpp': _dpp, 'ssd': _ssd, 'cover': _cove
 
 
 def diversify(embeddings, scores, k, strategy='mmr', diversity=0.1) -> np.ndarray:
-    """Indices of up to k items, in the order to show them.
-
-    embeddings: one row vector per item (cosine similarity is used). scores: relevance, on a cosine-like scale.
-    diversity: 0 is plain top-k by score, 1 ignores relevance as far as the strategy allows.
-    """
+    """Indices of up to k items in show order (cosine similarity). diversity: 0 is top-k by score, 1 ignores score
+    as far as the strategy allows; scores should be on a cosine-like scale."""
     if strategy not in STRATEGIES:
         raise ValueError(f'unknown strategy {strategy!r}: one of {", ".join(STRATEGIES)}')
     if not 0 <= diversity <= 1:
