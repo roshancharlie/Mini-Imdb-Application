@@ -17,6 +17,7 @@ HEADERS = {'User-Agent': 'mini-imdb/2.0 (portfolio project)'}
 MAPPING = ROOT / 'data' / 'wikidata.parquet'  # id -> wikipedia_title, from `python -m mini_imdb.data.wikidata`
 HEADING = re.compile(r'^(=+) (.+?) =+$')
 RECEPTION = re.compile(r'(critical )?(reception|response)|critical reaction|reviews', re.I)
+SCORE = re.compile(r'rotten tomatoes|metacritic|cinemascore|aggregator|approval rating', re.I)
 NOT_OPINION = re.compile(r'box office|viewership|ratings|accolades|awards|home media|commercial', re.I)
 
 
@@ -82,12 +83,14 @@ def _lookup(id: str, title: str, year: int, kind: str) -> dict:
                   inprop='url', piprop='thumbnail', pithumbsize=400, pilicense='free')['pages'][0]
     if page.get('missing'):
         return {}
+    sentences = reception(page.get('extract', ''))
+    # aggregator lines are facts, not opinions: shown as scores, kept out of sentiment
     return {'url': page.get('fullurl'), 'image': page.get('thumbnail', {}).get('source'),
-            'reception': reception(page.get('extract', ''))}
+            'scores': [s for s in sentences if SCORE.search(s)], 'reception': [s for s in sentences if not SCORE.search(s)]}
 
 
 def lookup(id: str, title: str, year: int, kind: str) -> dict:
-    """{'url', 'image', 'reception'} for one catalogue title; {} if no article matches or Wikipedia can't be reached.
+    """{'url', 'image', 'scores', 'reception'} for one catalogue title; {} if no article matches or Wikipedia can't be reached.
 
     Only real answers are cached: a network error is retried on the next call."""
     try:

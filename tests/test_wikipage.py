@@ -50,7 +50,9 @@ def test_lookup_matches_title_and_year(monkeypatch):
         {'index': 1, 'title': 'Heat 2', 'extract': 'Heat 2 is a 2022 novel.'},
         {'index': 2, 'title': 'Heat (1995 film)', 'extract': 'Heat is a 1995 American crime film.'}]}))
     got = wikipage.lookup('heat-1995', 'Heat', 1995, 'Movie')
-    assert got['url'] == 'https://en.wikipedia.org/wiki/X' and len(got['reception']) == 2 and got['image'] is None
+    assert got['url'] == 'https://en.wikipedia.org/wiki/X' and got['image'] is None
+    assert got['scores'] == ['On Rotten Tomatoes, the film holds an approval rating of 84% based on 157 reviews.']
+    assert got['reception'] == ['Critics praised the acting and the shootout scene.']
 
 
 def test_lookup_rejects_wrong_year(monkeypatch):
