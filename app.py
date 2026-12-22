@@ -174,14 +174,18 @@ def playlist_md(hours, mood, platforms, *picks):
 
 
 def analyze_reviews(text, title_id):
+    """Pasted reviews if any, else the picked title's reviews: Wikipedia's critics, then offline IMDb user reviews."""
     from mini_imdb.reviews.sentiment import aspects, predict
     reviews = [t for t in text.split('\n\n') if t.strip()] if text and text.strip() else []
+    head = ''
     if not reviews and title_id:
-        reviews, _ = title_reviews(title_id)
+        r = catalog().loc[title_id]
+        reviews, note = title_reviews(title_id)
+        head = f"## {r.title} ({r.year}) · {r.type}\n\n{note}\n\n"
         if not reviews:
-            return '_No reviews found for this title on Wikipedia or in the offline set._'
+            return head + '_No reviews found for this title on Wikipedia or in the offline set._'
     if not reviews:
-        return '_Paste a review (separate several with a blank line)._'
+        return '_Pick a movie or series, or paste reviews (separate several with a blank line)._'
     try:
         preds = predict(reviews)
     except FileNotFoundError:
@@ -192,7 +196,7 @@ def analyze_reviews(text, title_id):
         out.append(f"**{'🟢' if lab == 'Positive' else '🔴'} {lab}** ({p:.0%}) {('— ' + asp) if asp else ''}  \n"
                    f"<small>{rev[:400]}{'…' if len(rev) > 400 else ''}</small>")
     pos = sum(lab == 'Positive' for lab, _ in preds)
-    return f"### {pos}/{len(reviews)} positive\n\n" + '\n\n'.join(out)
+    return head + f"### {pos}/{len(reviews)} positive\n\n" + '\n\n'.join(out)
 
 
 def seed_picker(lbl):
@@ -270,11 +274,13 @@ with gr.Blocks(title='Mini IMDb') as demo:
         p_btn.click(playlist_md, [p_hours, p_mood, p_plat, *p_seeds], p_out)
 
     with gr.Tab('Review analyzer'):
-        r_text = gr.Textbox(lines=6, label='Paste a review (several: separate with a blank line)')
-        gr.Markdown('_Or leave it empty and pick a title in the Search tab to analyse its reviews._')
-        r_btn = gr.Button('Analyse', variant='primary')
+        r_title = gr.Dropdown(label='Movie or series', choices=[], filterable=True, info='Start typing; typos are fine')
+        r_text = gr.Textbox(lines=4, label='Or paste your own reviews (separate several with a blank line)')
+        r_btn = gr.Button('Analyse pasted reviews', variant='primary')
         r_out = gr.Markdown()
-        r_btn.click(analyze_reviews, [r_text, query], r_out)
+        r_title.key_up(suggest, None, r_title, trigger_mode='always_last', show_progress='hidden')
+        r_title.change(lambda i: analyze_reviews('', i), r_title, r_out)
+        r_btn.click(analyze_reviews, [r_text, r_title], r_out)
 
 if __name__ == '__main__':
     demo.launch()
