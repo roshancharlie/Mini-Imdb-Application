@@ -36,7 +36,7 @@ MARKS = {'es': '¿¡ñ', 'tr': 'ğışİ', 'pt': 'ãõ', 'fr': 'êèœ', 'de': '
 
 def detect_lang(text: str) -> str:
     """ISO 639-1 code; 'und' for text without letters. Without the model file, the clues alone decide.
-    Clues decide what is foreign: alone, fastText called 2,406 catalogue titles foreign (vs 87), short ones unsurely."""
+    Short text is foreign only if the clues say so: alone, fastText flagged 2,406 catalogue titles (vs 87)."""
     guess = _clues(text)
     found = langid.lang(text) if guess != 'und' else None
     if found is None:
