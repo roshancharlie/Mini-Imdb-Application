@@ -16,6 +16,7 @@ import re
 import time
 from concurrent.futures import ProcessPoolExecutor
 
+import mwparserfromhell
 import pandas as pd
 import requests
 
@@ -25,9 +26,66 @@ from mini_imdb.data.wikipedia import clean
 
 DATA = ROOT / 'data'
 RAW = DATA / 'raw' / 'wikipedia'
-COLUMNS = ['id', 'lang', 'title', 'url', 'revid', 'summary', 'plot_text', 'production', 'reception', 'langlinks', 'categories']
+COLUMNS = ['id', 'wikidata_id', 'lang', 'title', 'url', 'revid', 'summary', 'plot_text', 'production', 'reception', 'langlinks', 'categories', 'starring_links',
+           'starring_names']
 PRODUCTION = ('Production', 'Development', 'Filming')
 RECEPTION = ('Reception', 'Critical response', 'Critical reception', 'Response', 'Reviews')
+
+
+_LISTS = {'plainlist', 'plain list', 'flatlist', 'ubl', 'ublist', 'unbulleted list', 'hlist', 'bulleted list',
+          'br separated entries', 'collapsible list', 'nowrap'}
+_LINK = re.compile(r'\[\[([^\[\]|]*)(?:\|([^\[\]]*))?\]\]')
+_NOT_A_NAME = re.compile(r'see below|(guest|special|cameo|friendly)\b.*\bappearances?$|cameo$', re.I)
+
+
+def _flatten(code) -> str:
+    """Wikitext with list templates turned into one item a line and other templates dropped."""
+    for t in code.filter_templates(recursive=False):
+        name = str(t.name).strip().lower().replace('_', ' ')
+        values = [p.value for p in t.params if not p.showkey]
+        if name in _LISTS:
+            out = '\n'.join(_flatten(v) for v in values)
+        elif name == 'sortname' and len(values) > 1:  # renders as a link to "First Last"
+            out = f'[[{str(values[0]).strip()} {str(values[1]).strip()}]]'
+        elif name in ('ill', 'interlanguage link') and values:  # a person without an article in this language
+            out = str(values[0])
+        else:
+            out = ''
+        code.replace(t, out)
+    return str(code)
+
+
+def starring(wikitext: str) -> tuple[list[str], list[str]]:
+    """(link targets, names) of the infobox `starring` field, both in billing order."""
+    box = next((t for t in mwparserfromhell.parse(wikitext).filter_templates()
+                if str(t.name).strip().lower().startswith('infobox')), None)
+    if box is None or not box.has('starring'):
+        return [], []
+    value = re.sub(r'<!--.*?-->|<ref[^>]*?/>|<ref[^>]*>.*?</ref>|<small>.*?</small>', '',
+                   str(box.get('starring').value), flags=re.S | re.I)
+    value = re.sub(r'<br[^>]*>|•', '\n', _flatten(mwparserfromhell.parse(value)), flags=re.I)
+    value = re.sub(r"<[^>]+>|'{2,}|&nbsp;", ' ', value)
+    links, names = [], []
+    for line in value.splitlines():
+        held = []  # links are set aside so that "(actor)" in a target is not read as a remark
+        line = _LINK.sub(lambda m: held.append(m) or f'\0{len(held) - 1}\0', line)
+        line = re.sub(r'\([^()]*\)', ' ', line)
+        for part in re.split(r'(\0\d+\0)|,(?!\s*[JS]r\b)|;|&|\band\b', line):
+            part = (part or '').strip(' \t*#:-–')
+            if part.startswith('\0'):
+                m = held[int(part.strip('\0'))]
+                target = ' '.join(m[1].split('#')[0].replace('_', ' ').split())
+                shown = ' '.join(re.sub(r"'{2,}", '', m[2] or target).split())
+                if ':' in target:
+                    if re.match(r'\s*:', target) and shown != target:  # [[:hi:...|Name]]: a name, not a local link
+                        names.append(shown)
+                    continue
+                if target:
+                    links.append(target[0].upper() + target[1:])
+                    names.append(shown)
+            elif part[:1].isalpha() and not part[0].islower() and not _NOT_A_NAME.search(part):
+                names.append(' '.join(part.split()))
+    return list(dict.fromkeys(links)), list(dict.fromkeys(names))
 
 
 def _text(v) -> str | None:
@@ -124,8 +182,8 @@ def _native(row: dict, links: dict) -> tuple | None:
 
 
 def parse(job: tuple) -> dict:
-    """(id, lang, cached page, langlinks) -> one output row."""
-    key, lang, page, links = job
+    """(id, wikidata_id, lang, cached page, langlinks) -> one output row."""
+    key, qid, lang, page, links = job
     wikitext = page['text']
     categories = re.findall(r'\[\[\s*Category\s*:\s*([^\]|]+)', wikitext, flags=re.I)
     # tables, and lines that are only a namespaced link (categories in any language, files)
@@ -133,11 +191,13 @@ def parse(job: tuple) -> dict:
     lead, sections = wiki.split_sections(text)
     plain = lambda s: clean(s) or None if s else None
     english = lang == 'en'
-    return {'id': key, 'lang': lang, 'title': page['title'], 'url': page['url'], 'revid': page['revid'],
+    cast_links, cast_names = starring(wiki.split_sections(wikitext)[0])  # the infobox sits in the lead
+    return {'id': key, 'wikidata_id': qid, 'lang': lang, 'title': page['title'], 'url': page['url'], 'revid': page['revid'],
             'summary': plain(lead), 'plot_text': plain(wiki.find_section(sections, *wiki.PLOT_HEADINGS.get(lang, ()))),
             'production': plain(wiki.find_section(sections, *PRODUCTION)) if english else None,
             'reception': plain(wiki.find_section(sections, *RECEPTION)) if english else None,
-            'langlinks': json.dumps(links, ensure_ascii=False), 'categories': [c.strip() for c in categories]}
+            'langlinks': json.dumps(links, ensure_ascii=False), 'categories': [c.strip() for c in categories],
+            'starring_links': cast_links, 'starring_names': cast_names}
 
 
 def build(rows: list[dict], out) -> pd.DataFrame:
@@ -150,13 +210,13 @@ def build(rows: list[dict], out) -> pd.DataFrame:
         native = _native(r, links)
         others = links.get(r['qid']) or ({native[0]: native[1]} if native else {})
         if page := english.get(r['en']):
-            jobs.append((r['id'], 'en', page, others))
+            jobs.append((r['id'], r['qid'], 'en', page, others))
         if native:
             lang, title = native
             if lang not in natives:
                 natives[lang] = cached(f'native-{lang}')
             if page := natives[lang].get(title):
-                jobs.append((r['id'], lang, page, others))
+                jobs.append((r['id'], r['qid'], lang, page, others))
     with ProcessPoolExecutor() as pool:
         df = pd.DataFrame(pool.map(parse, jobs, chunksize=50), columns=COLUMNS)
     tmp = out.with_suffix('.tmp')
