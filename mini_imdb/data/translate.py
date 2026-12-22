@@ -35,12 +35,8 @@ MARKS = {'es': '¿¡ñ', 'tr': 'ğışİ', 'pt': 'ãõ', 'fr': 'êèœ', 'de': '
 
 
 def detect_lang(text: str) -> str:
-    """ISO 639-1 code; 'und' for text without letters.
-
-    The clues below decide whether text is foreign; fastText's lid.176 (mini_imdb.data.langid) names the language
-    when it is fairly sure, and marks long text foreign only when it is very sure. Alone, fastText called 2,406
-    catalogue titles foreign (vs 87): short titles get low confidence ('Evil Eye': es, 0.28).
-    Without the model file, the clues alone decide."""
+    """ISO 639-1 code; 'und' for text without letters. Without the model file, the clues alone decide.
+    Short text is foreign only if the clues say so: alone, fastText flagged 2,406 catalogue titles (vs 87)."""
     guess = _clues(text)
     found = langid.lang(text) if guess != 'und' else None
     if found is None:
@@ -53,11 +49,7 @@ def detect_lang(text: str) -> str:
 
 
 def _clues(text: str) -> str:
-    """ISO 639-1 code; 'und' for text without letters. Reliable on non-Latin scripts and sentences.
-
-    Latin-script text is foreign only with two or more clues that outnumber its English words,
-    so most short titles come out as 'en'.
-    """
+    """ISO 639-1 code, or 'und'. Latin script needs 2+ clues outnumbering English words, so short titles stay 'en'."""
     text = str(text)
     letters = [c for c in text if c.isalpha()]
     if not letters:

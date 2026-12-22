@@ -135,6 +135,40 @@ class Bench:
         return ndcg(top_k(S), self.truths['all'][:, q])
 
 
+def trials():
+    """(label, config -> changed config) pairs, in the order tried."""
+    def field(**w):
+        return lambda c: {**c, 'weights': {**c['weights'], **w}}
+
+    def put(**kv):
+        return lambda c: {**c, **kv}
+
+    return [('title words in count tags', field(title=1)),
+            ('embedding text without the title', put(emb_title=False)),
+            ('embedding weight 0 (counts only)', put(emb_w=0.0)),
+            ('embedding weight 0.2', put(emb_w=0.2)),
+            ('embedding weight 0.5', put(emb_w=0.5)),
+            ('director tokens', field(directors=1)),
+            ('director tokens x3', field(directors=3)),
+            ('director tokens x5', field(directors=5)),
+            ('cast x2', field(cast=2)),
+            ('cast x3', field(cast=3)),
+            ('top 10 cast', put(cast_top=10)),
+            ('genres x2', field(genres=2)),
+            ('genres x3', field(genres=3)),
+            ('drop age rating', field(age_rating=0)),
+            ('drop "Movie"/"TV Show" token', field(type=0)),
+            ('drop release-year token', field(year=0)),
+            ('binary counts', put(saturate='binary')),
+            ('BM25 saturation tf/(tf+1.2), no IDF', put(saturate='bm25')),
+            ('year bonus off', put(year_w=0.0)),
+            ('year bonus 0.1', put(year_w=0.1)),
+            ('year bonus 0.3', put(year_w=0.3)),
+            ('year bonus 0.4', put(year_w=0.4)),
+            ('year decay 5', put(year_decay=5)),
+            ('year decay 20', put(year_decay=20))]
+
+
 def tune(bench, q):
     """One factor at a time on the tuning half; a change is kept only if its paired 95% CI is above zero."""
     cfg = dict(weights=dict(description=1, genres=1, type=1, year=1, age_rating=1, country=1, cast=1,
@@ -145,38 +179,7 @@ def tune(bench, q):
     say()
     say('| change tried (on top of everything kept above it) | nDCG@10 | paired diff, 95% CI | kept |')
     say('|---|---|---|---|')
-
-    def field(**w):
-        return lambda c: {**c, 'weights': {**c['weights'], **w}}
-
-    def put(**kv):
-        return lambda c: {**c, **kv}
-
-    trials = [('title words in count tags', field(title=1)),
-              ('embedding text without the title', put(emb_title=False)),
-              ('embedding weight 0 (counts only)', put(emb_w=0.0)),
-              ('embedding weight 0.2', put(emb_w=0.2)),
-              ('embedding weight 0.5', put(emb_w=0.5)),
-              ('director tokens', field(directors=1)),
-              ('director tokens x3', field(directors=3)),
-              ('director tokens x5', field(directors=5)),
-              ('cast x2', field(cast=2)),
-              ('cast x3', field(cast=3)),
-              ('top 10 cast', put(cast_top=10)),
-              ('genres x2', field(genres=2)),
-              ('genres x3', field(genres=3)),
-              ('drop age rating', field(age_rating=0)),
-              ('drop "Movie"/"TV Show" token', field(type=0)),
-              ('drop release-year token', field(year=0)),
-              ('binary counts', put(saturate='binary')),
-              ('BM25 saturation tf/(tf+1.2), no IDF', put(saturate='bm25')),
-              ('year bonus off', put(year_w=0.0)),
-              ('year bonus 0.1', put(year_w=0.1)),
-              ('year bonus 0.3', put(year_w=0.3)),
-              ('year bonus 0.4', put(year_w=0.4)),
-              ('year decay 5', put(year_decay=5)),
-              ('year decay 20', put(year_decay=20))]
-    for label, change in trials:
+    for label, change in trials():
         new = change(cfg)
         if new == cfg:
             continue
@@ -281,11 +284,8 @@ def diversity_tables(bench, R, halves):
     say(f'Rule applied to the tuning half picks: strategy {choice[0]}, diversity {choice[1]}.')
 
 
-def main():
-    args = argparse.ArgumentParser()
-    args.add_argument('--movielens', type=Path, required=True)
-    ml_dir = args.parse_args().movielens
-
+def load_bench(ml_dir: Path):
+    """(bench, the shipped recommender, share of users with a wide era span)."""
     cat = load_catalog()
     cand, truths, queries, kept = ground_truth(ml_dir, cat)
     bench = Bench(cat, cand, truths, queries)
@@ -297,27 +297,24 @@ def main():
         notitle.parent.mkdir(parents=True, exist_ok=True)
         np.save(notitle, build_index.embed(cat, with_title=False))
     bench.emb[False] = np.load(notitle)
+    return bench, shipped, kept
 
-    perm = rng.permutation(queries)
-    tune_q, test_q = perm[::2], perm[1::2]
+
+def intro(bench, tune_q, test_q):
     say('# Recommender evaluation')
     say()
-    say(f'Movies only: {len(cand)} of {(cat.type == "Movie").sum()} catalogue movies found in MovieLens 32M; ranking '
-        f'is among those. {len(queries)} query films, {len(tune_q)} for tuning, {len(test_q)} held out. '
+    say(f'Movies only: {len(bench.cand)} of {(bench.cat.type == "Movie").sum()} catalogue movies found in '
+        f'MovieLens 32M; ranking is among those. {len(bench.queries)} query films, {len(tune_q)} for tuning, {len(test_q)} held out. '
         'TV shows, and mixed movie/show rankings, are untested: MovieLens has no TV.')
     say()
-    say('## Tuning half')
-    say()
-    cfg = tune(bench, tune_q)
 
-    say()
-    say('## Held-out half')
-    say()
+
+def shipped_table(bench, shipped, q):
     say('"Shipped" is `Recommender.load()` (saved data/index files, default weights, similar.py scoring).')
     say()
-    S = bench.scores(shipped, test_q)
-    ship = ndcg(top_k(S), truths['all'][:, test_q])
-    olds = [bench.old_app(test_q, seed) for seed in (42, 7)]
+    S = bench.scores(shipped, q)
+    ship = ndcg(top_k(S), bench.truths['all'][:, q])
+    olds = [bench.old_app(q, seed) for seed in (42, 7)]
     say('| system | nDCG@10 | 95% CI |')
     say('|---|---|---|')
     for name, x in [('old app, SVD seed 42', olds[0]), ('old app, SVD seed 7', olds[1]), ('shipped, no diversity', ship)]:
@@ -325,19 +322,22 @@ def main():
     say(f'| shipped minus old app (paired) | {(ship - olds[0]).mean():+.3f} | {ci(ship - olds[0])} |')
     say()
 
+
+def parts_table(bench, cfg, q):
     say('Parts of the shipped setup, held-out half (each row removes or changes one thing):')
     say()
     say('| variant | nDCG@10 | minus shipped, 95% CI |')
     say('|---|---|---|')
-    full = bench.run(cfg, test_q)
+    full = bench.run(cfg, q)
     for label, v in [('tuned config rebuilt in memory', cfg), ('no year bonus', {**cfg, 'year_w': 0}),
                      ('counts only', {**cfg, 'emb_w': 0, 'year_w': 0}),
                      ('embeddings only', {**cfg, 'emb_w': 1, 'year_w': 0})]:
-        x = bench.run(v, test_q)
+        x = bench.run(v, q)
         say(f'| {label} | {x.mean():.3f} | {(x - full).mean():+.3f} {ci(x - full)} |')
     say()
 
-    earlier_setup(bench, test_q)
+
+def cohort_table(bench, cfg, halves, kept):
     say('## Is the year bonus a MovieLens cohort artefact?')
     say()
     say('Same comparison with co-likes counted only among users whose rated films span >= 20 release years '
@@ -345,17 +345,39 @@ def main():
     say()
     say('| half | ground truth | no bonus | with bonus | paired diff, 95% CI |')
     say('|---|---|---|---|---|')
-    for half, q in [('tuning', tune_q), ('held-out', test_q)]:
+    for half, q in halves:
         for truth in ('all', 'wide'):
             a, b = bench.run({**cfg, 'year_w': 0}, q, truth), bench.run(cfg, q, truth)
             say(f'| {half} | {truth} users | {a.mean():.3f} | {b.mean():.3f} | {(b - a).mean():+.3f} {ci(b - a)} |')
     say()
+
+
+def main():
+    args = argparse.ArgumentParser()
+    args.add_argument('--movielens', type=Path, required=True)
+    bench, shipped, kept = load_bench(args.parse_args().movielens)
+
+    perm = rng.permutation(bench.queries)
+    tune_q, test_q = perm[::2], perm[1::2]
+    intro(bench, tune_q, test_q)
+    say('## Tuning half')
+    say()
+    cfg = tune(bench, tune_q)
+
+    say()
+    say('## Held-out half')
+    say()
+    shipped_table(bench, shipped, test_q)
+    parts_table(bench, cfg, test_q)
+    earlier_setup(bench, test_q)
+    halves = [('tuning', tune_q), ('held-out', test_q)]
+    cohort_table(bench, cfg, halves, kept)
     say('## Acclaim blend (`quality_w`, used by the app)')
     say()
     say('Needs data/ratings.parquet. Re-ranks the 50 most similar titles; acclaim partly measures popularity, '
         'which co-likes reward, so read the gain with that in mind.')
     say()
-    quality_table(bench, shipped, [('tuning', tune_q), ('held-out', test_q)])
+    quality_table(bench, shipped, halves)
     say()
     say('## Diversity')
     say()
