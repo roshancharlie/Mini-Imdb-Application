@@ -1,3 +1,6 @@
+import io
+import tarfile
+
 import numpy as np
 import pytest
 import requests
@@ -8,6 +11,7 @@ from mini_imdb.data import tmdb
 from mini_imdb.data.catalog import load_catalog
 from mini_imdb.reviews import sentiment, store
 from mini_imdb.reviews.mood import mood_scores
+from scripts import fetch_reviews
 
 model = pytest.mark.skipif(not sentiment.MODEL.exists(), reason='run python -m scripts.train_sentiment')
 
@@ -48,12 +52,33 @@ def test_split_reviews():
     for side, label in ((positive, 'Positive'), (negative, 'Negative')):
         assert all(sentiment.predict([r['text']])[0][0] == label and set(r) == {'text', 'prob', 'aspects'} for r in side)
     assert 'Great!' not in [r['text'] for r in positive]  # one-liners rank last
+    for side in (positive, negative):
+        scores = [r['prob'] * min(1, len(r['text'].split()) / 60) for r in side]
+        assert scores == sorted(scores, reverse=True)
     assert sentiment.split_reviews([]) == ([], [])
 
 
 def test_reviews_for_missing_file(monkeypatch, tmp_path):
     monkeypatch.setattr(store, 'PATH', tmp_path / 'none.parquet')
     assert store.reviews_for('tt0000001') == []
+
+
+def test_parse_and_reviews_for(monkeypatch, tmp_path):
+    files = {'aclImdb/train/urls_pos.txt': 'http://www.imdb.com/title/tt0000001/usercomments\n',
+             'aclImdb/test/urls_neg.txt': 'http://www.imdb.com/title/tt0000002/usercomments\n',
+             'aclImdb/train/pos/0_9.txt': 'Lovely.<br />Truly.', 'aclImdb/test/neg/0_2.txt': 'Dull.'}
+    with tarfile.open(tmp_path / 'a.tar.gz', 'w:gz') as tar:
+        for name, text in files.items():  # urls files first, as in the real archive
+            info = tarfile.TarInfo(name)
+            info.size = len(text.encode())
+            tar.addfile(info, io.BytesIO(text.encode()))
+    df = fetch_reviews.parse(tmp_path / 'a.tar.gz').set_index('imdb_id')
+    assert df.loc['tt0000001'].tolist() == ['Lovely. Truly.', 'Positive', 'train']
+    assert df.loc['tt0000002'].tolist() == ['Dull.', 'Negative', 'test']
+    df.reset_index().to_parquet(tmp_path / 'r.parquet')
+    monkeypatch.setattr(store, 'PATH', tmp_path / 'r.parquet')
+    assert store.reviews_for('tt0000002') == ['Dull.']
+    assert store.reviews_for('tt9999999') == []
 
 
 def test_tmdb_without_key(monkeypatch):
