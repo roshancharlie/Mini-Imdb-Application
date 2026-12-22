@@ -7,6 +7,7 @@ import functools
 import hashlib
 import html
 import os
+import re
 import textwrap
 import unicodedata
 
@@ -15,33 +16,44 @@ import pandas as pd
 from mini_imdb.data.catalog import ROOT
 
 CACHE = ROOT / 'data' / 'translations.parquet'
-COLUMNS = ['hash', 'src_lang', 'source', 'english', 'model']
+COLUMNS = ['hash', 'src_lang', 'source', 'english', 'provider']
 SCRIPTS = {'DEVANAGARI': 'hi', 'HANGUL': 'ko', 'HIRAGANA': 'ja', 'KATAKANA': 'ja', 'CJK': 'zh', 'ARABIC': 'ar',
            'TAMIL': 'ta', 'TELUGU': 'te', 'KANNADA': 'kn', 'MALAYALAM': 'ml', 'BENGALI': 'bn', 'GUJARATI': 'gu',
            'GURMUKHI': 'pa', 'THAI': 'th', 'CYRILLIC': 'ru', 'GREEK': 'el', 'HEBREW': 'he'}
+# common words per language, minus those that are also English ('son', 'die', 'her', 'do')
+STOPWORDS = {lang: set(words.split()) for lang, words in {
+    'es': 'el la los las un una y de del que en por para con su sus es al más pero este esta como cómo estás hola',
+    'pt': 'os um uma e de da dos das que em por para com seu sua não é mais como ao você está isso muito',
+    'fr': 'le la les un une et de des du au aux est dans pour sur avec sa ses qui que pas je vous nous très',
+    'tr': 'bir ve bu için ile çok ama gibi olan daha sonra',
+    'it': 'il lo gli un una e che di per con non sono della nel',
+    'de': 'der das und ist ein eine nicht mit auf für dem zu'}.items()}
+ENGLISH = set('the a an and of to in is are his her their with for on as when from this that he she they it you'.split())
+MARKS = {'es': '¿¡ñ', 'tr': 'ğışİ', 'pt': 'ãõ', 'fr': 'êèœ', 'de': 'ß'}
 
 
 def detect_lang(text: str) -> str:
     """ISO 639-1 code; 'und' for text without letters. Reliable on non-Latin scripts and sentences.
 
-    Short Latin-script text (most titles) is a guess, so anything not clearly foreign is called 'en'.
+    Latin-script text is foreign only with two or more clues that outnumber its English words,
+    so most short titles come out as 'en'.
     """
-    letters = [c for c in str(text) if c.isalpha()]
+    text = str(text)
+    letters = [c for c in text if c.isalpha()]
     if not letters:
         return 'und'
     scripts = [SCRIPTS[s] for s in (unicodedata.name(c, '?').split()[0] for c in letters) if s in SCRIPTS]
     if len(scripts) >= 0.3 * len(letters):
         return 'ja' if 'ja' in scripts else max(set(scripts), key=scripts.count)
-    # on 2-3 ASCII words langdetect calls 'Evil Eye' or 'Paradise Park' foreign, so those stay English
-    if len(str(text).split()) < 5 and all(c.isascii() for c in letters):
-        return 'en'
-    try:
-        from langdetect import DetectorFactory, detect_langs
-        DetectorFactory.seed = 0
-        best = detect_langs(str(text))[0]
-    except Exception:  # not installed, or no usable features
-        return 'en'
-    return best.lang.split('-')[0] if best.prob >= 0.9 else 'en'
+    words = re.findall(r'[^\W\d_]+', unicodedata.normalize('NFC', text))
+    # accented letters in capitalised words are usually names ('Niño'), so only lower-case words count
+    plain = ''.join(w for w in words if w[0].islower()) + ''.join(c for c in text if c in '¿¡')
+    lower = [w.lower() for w in words]
+    scores = {lang: sum(w in stop for w in lower) + 2 * any(c in plain for c in MARKS.get(lang, ''))
+              for lang, stop in STOPWORDS.items()}
+    best = max(scores, key=scores.get)
+    enough = scores[best] >= max(2, 0.2 * len(words))  # a long English sentence may name 'Guillermo del Toro' and more
+    return best if enough and scores[best] > sum(w in ENGLISH for w in lower) else 'en'
 
 
 class QuotaExceeded(Exception):
@@ -53,9 +65,9 @@ def _translate(text: str, src: str) -> str:
     from translate import Translator
     translator = Translator(to_lang='en', from_lang=src)
     provider = translator.provider
-    # the package defaults to plain HTTP, a fake browser User-Agent and no timeout
+    # the package defaults to plain HTTP, a fake browser User-Agent and no timeout; no email is ever set
     provider.base_url = 'https://api.mymemory.translated.net/get'
-    provider.headers = {'User-Agent': 'mini-imdb/1.0'}
+    provider.headers = {}  # requests' generic User-Agent
     provider.session = _session()
     width = 500 // max(len(c.encode()) for c in text)
     parts = [translator.translate(p) for p in textwrap.wrap(text, width)]
