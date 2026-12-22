@@ -129,12 +129,14 @@ def review_columns(i):
 def acclaimed_table(type_filter, genre, decade, platform, hidden):
     try:
         from mini_imdb.recommend.quality import acclaimed
-    except ImportError:
+        df = acclaimed(k=25, type=None if type_filter == 'All' else type_filter, genre=genre or None,
+                       decade=int(decade[:4]) if decade and decade != 'All' else None,
+                       platform=None if platform == 'All' else platform, hidden_gems=hidden)
+    except (ImportError, FileNotFoundError):
         return pd.DataFrame({'note': [MISSING.format(what='Ratings', cmd='python scripts/download_data.py imdb')]})
-    df = acclaimed(k=25, type=None if type_filter == 'All' else type_filter, genre=genre or None,
-                   decade=int(decade[:4]) if decade and decade != 'All' else None,
-                   platform=None if platform == 'All' else platform, hidden_gems=hidden)
-    return df.drop(columns=['id'], errors='ignore')
+    df.insert(3, 'type', df['id'].map(catalog()['type']))
+    df['platforms'] = df['platforms'].map(', '.join)
+    return df.drop(columns=['id'])
 
 
 def best_watches_md(seeds, hidden, type_filter, platforms):
