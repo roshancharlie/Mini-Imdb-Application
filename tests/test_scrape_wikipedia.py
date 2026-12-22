@@ -47,3 +47,4 @@ def test_starring_skips_files_and_other_fields():
     assert s.starring('{{Infobox film|starring=[[File:a.jpg]]\n{{ill|Ravi|ta}}, [[A B]] and C D}}') == (
         ['A B'], ['Ravi', 'A B', 'C D'])
     assert s.starring('{{Infobox film|director=[[A B]]}}') == ([], [])
+    assert s.starring('{{Infobox television|starring=[[List of X cast members|See list]]}}') == ([], [])

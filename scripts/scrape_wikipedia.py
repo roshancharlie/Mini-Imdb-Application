@@ -76,6 +76,8 @@ def starring(wikitext: str) -> tuple[list[str], list[str]]:
                 m = held[int(part.strip('\0'))]
                 target = ' '.join(m[1].split('#')[0].replace('_', ' ').split())
                 shown = ' '.join(re.sub(r"'{2,}", '', m[2] or target).split())
+                if target.startswith('List of '):
+                    continue
                 if ':' in target:
                     if re.match(r'\s*:', target) and shown != target:  # [[:hi:...|Name]]: a name, not a local link
                         names.append(shown)
