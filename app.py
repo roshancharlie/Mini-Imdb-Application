@@ -285,7 +285,7 @@ def load_films(qid, type_filter, role, streamable):
         return nothing(NO_PEOPLE)
     df = people.filmography(qid)
     if df.empty:
-        return nothing('_No filmography found on Wikidata._')
+        return nothing('_No filmography found on Wikidata, or it took too long: clear the box and pick the person again to retry._')
     industries = sorted(industries_of(df).unique())
     return (df, gr.Row(visible=True), gr.CheckboxGroup(choices=industries, value=[]),
             *show_films(qid, df, [], type_filter, role, streamable))
