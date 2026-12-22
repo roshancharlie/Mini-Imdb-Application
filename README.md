@@ -8,7 +8,8 @@ Search, recommendations and review analysis for **19,679 movies and TV shows** o
 
 | Tab | What it does |
 |---|---|
-| **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. |
+| **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. **Cast and crew filmography** lists everything a director or actor of the title has made (from Wikidata). |
+| **People** | Search any actor or director and see their films and series across industries (Bollywood, South Indian, Hollywood, British and more), with filters for industry, type, role and what you can stream. |
 | **Critically acclaimed** | Top titles by IMDb weighted rating, ranked within movies or shows, with filters for genre, decade and platform, plus a **hidden gems** mode (great but little-known). |
 | **Best watches for you** | Pick 1–3 titles you liked and get 10 picks matched to them, with a hint of quality. Filter by type, by the services you have, or by hidden gems. |
 | **Weekend playlist** | Pick films you liked and how many hours you have. The app fills the time with films ordered opener → main → closer, with a spread of genres and an optional mood. |
