@@ -206,6 +206,30 @@ Reading:
 - A last-5-films window did not beat the whole career at predicting the next film: equal on industry, worse on genre (ties in the short windows are broken by id order, which hurts them).
 - "People like X": friends of friends and the genre-era profile both find more future co-workers than "most prolific in your industry", but it is under 1 in 10, and co-working is only a proxy for likeness.
 
+## A Hugging Face dump as a second source (`people_hf.py`)
+
+`HenryWaltson/TMDB-IMDB-Movies-Dataset` has `tconst`, `cast` and `directors`. It has no licence card and mixes TMDB and IMDb fields, so it was downloaded to `data/` for measurement only and must not be committed or republished. Same yardstick as the coverage table (first table, all matched films).
+
+dump: 207228 rows, 206904 IMDb ids, 91% with cast, 99% with directors
+
+| industry | films | in the dump | cast per film (median) | billed top-3 found | director found |
+|---|---|---|---|---|---|
+| Hollywood | 4283 | 97% | 10 | 91% | 93% |
+| Other language | 1240 | 96% | 10 | 78% | 85% |
+| Bollywood | 725 | 93% | 10 | 81% | 87% |
+| Unknown | 555 | 88% | 9 | 73% | 78% |
+| Other English | 493 | 87% | 10 | 76% | 80% |
+| British | 319 | 96% | 10 | 89% | 94% |
+| Tamil | 307 | 71% | 9 | 52% | 58% |
+| Other Indian | 129 | 57% | 2 | 44% | 52% |
+| Telugu | 103 | 69% | 10 | 52% | 50% |
+| Korean | 65 | 92% | 10 | 50% | 45% |
+| Malayalam | 53 | 87% | 10 | 70% | 73% |
+| Kannada | 20 | 80% | 5 | 53% | 64% |
+
+Reading: the dump is much fuller on cast than Wikidata: billed top-3 found rises from 77% to 91% for Hollywood, 69% to 81% for Bollywood, 40% to 52% for Tamil and 39% to 52% for Telugu, with about 10 names per film against 1. It is no better on directors, and it misses about 30% of Tamil and Telugu films altogether. The median of 10 suggests the cast list is capped. The union of the two sources was not measured. Shipping it needs a licence answer first.
+
+
 ## Tested
 
 | idea | check | verdict |
@@ -214,6 +238,7 @@ Reading:
 | Graph alone instead of content | same | much worse (0.19 to 0.24) |
 | "Explore another industry" through a shared person | MovieLens lift against matched controls | 1.18x between named industries; association only; Indian bridges untested |
 | Wikidata cast is complete enough for filmographies | against catalogue billed cast | no for Tamil, Telugu and Kannada films |
+| A public Hugging Face dump fills the cast gaps | billed cast found, joined on IMDb id | much better on cast (Tamil top-3 40% to 52%), not on directors; licence unclear |
 | Industry bridges exist | counts and sampled betweenness | yes; outside Hollywood-British only a few dozen |
 | Recent career predicts the next film better than the whole career | out-of-time prediction | no: equal on industry, -4.9 points on genre |
 | "People like X" by profile or friends of friends | new co-workers after 2016 | beats the popularity baseline (0.62 and 0.57 vs 0.24 of 10); weak in absolute terms |
