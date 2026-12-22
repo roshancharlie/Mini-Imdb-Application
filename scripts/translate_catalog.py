@@ -2,95 +2,74 @@
 
     python -m scripts.translate_catalog [--dry-run]
 
+title_en and description_en are empty where the original should be shown. lang_* is detect_lang()'s guess.
 Safe to re-run: translations are cached, so each day's MyMemory quota goes to what is still missing.
 """
 import argparse
 import collections
-import csv
-import re
 
 import pandas as pd
 
 from mini_imdb.data import translate
-from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
+from mini_imdb.data.catalog import ROOT, load_catalog
 
 OUT = ROOT / 'data' / 'catalog_en.parquet'
-LATIN = {'es', 'fr', 'de', 'pt', 'it', 'tr', 'id', 'pl', 'nl', 'sv', 'da', 'no'}  # other guesses on titles are noise
-
-
-def _words(text: str) -> list[str]:
-    return re.findall(r'[^\W\d_]+', text)
-
-
-def unseen_share(title: str, vocab: collections.Counter) -> float:
-    """Share of a title's words that English descriptions never use in lower case."""
-    words = _words(title)
-    return sum(vocab[w.lower()] < 2 for w in words) / len(words) if words else 0.0
-
-
-def imdb_foreign(cat: pd.DataFrame) -> set[str]:
-    """Ids whose title is IMDb's original title and IMDb also lists a different (usually English) one."""
-    basics, ratings = ROOT / 'data' / 'raw' / 'imdb' / 'title.basics.tsv.gz', ROOT / 'data' / 'ratings.parquet'
-    if not (basics.exists() and ratings.exists()):
-        return set()
-    names = pd.read_csv(basics, sep='\t', usecols=['tconst', 'primaryTitle', 'originalTitle'],
-                        quoting=csv.QUOTE_NONE, dtype=str)
-    m = cat[['id', 'title']].merge(pd.read_parquet(ratings)[['id', 'imdb_id']]).merge(
-        names, left_on='imdb_id', right_on='tconst')
-    original = m.originalTitle.fillna('').map(norm_title)
-    hit = (m.title.map(norm_title) == original) & (original != m.primaryTitle.fillna('').map(norm_title))
-    return set(m.id[hit])
-
-
-def title_sources(cat: pd.DataFrame) -> list[str]:
-    """Source language per title; 'en' means leave it alone."""
-    vocab = collections.Counter(w for d in cat.description for w in _words(d) if w.islower())
-    foreign = imdb_foreign(cat)
-    out = []
-    for i, title in zip(cat.id, cat.title):
-        lang = translate.detect_lang(title)
-        if lang in translate.SCRIPTS.values() and not all(c.isascii() or 'À' <= c <= 'ɏ' for c in title):
-            out.append(lang)
-        elif lang in LATIN and unseen_share(title, vocab) >= 0.5:
-            out.append(lang)
-        elif i in foreign and unseen_share(title, vocab) >= 0.5:
-            out.append('autodetect')
-        else:
-            out.append('en')
-    return out
+# Picked by hand from the titles with non-ASCII letters: only those where a literal translation helps a reader.
+# Personal names, brands, obvious cognates ('Héroes') and titles with an English half are left out,
+# as are titles MyMemory answered badly (e.g. 'Kaçak' came back as 'Leakage').
+TITLES = {lang: titles.split('; ') for lang, titles in {
+    'es': '7 años; Como caído del cielo; Cómo Sobrevivir Soltero; Diablo Guardián; Dueños del paraíso; '
+          'El final del paraíso; El límite infinito; '
+          'El último testigo; Enemigo íntimo; La mansión de los horrores; '
+          'Lo más sencillo es complicarlo todo; Lo que la vida me robó; Los Niños Héroes de Chapultepec; '
+          'Los sonámbulos; Luis, el sabio del éxito; Mar de Plástico; Ni de coña; Pablo Escobar, el patrón del mal; '
+          'Pasión Que Redime; Pasión de Gavilanes; Pequeñas Victorias; Quién te cantará; '
+          'Qué pena tu serie; Señora Acero; Si saben cómo me pongo ¿pá qué me invitan?; '
+          'Sin senos no hay paraíso',
+    'tr': 'Ali Baba ve 7 Cüceler; Aşk Tesadüfleri Sever; Babam ve Oğlum; Babamın Ceketi; Dügün Dernek 2: Sünnet; '
+          'Düğün Dernek; Ekşi Elmalar; Görümce; Hadi İnşallah; Hayat Öpücügü; '
+          'Küçük Esnaf; Pek Yakında; Romantik Komedi 2: Bekarlığa Veda; Çarsi Pazar; '
+          'Çok Filim Hareketler Bunlar; İstanbul Kırmızısı; Şubat',
+    'pt': 'O Silêncio do Céu; Operações Especiais',
+    'fr': 'Cézanne et moi; Elles étaient en guerre (1914-1918); Elles étaient en guerre 1939-1945',
+    'de': '3 Türken & ein Baby',
+    'sv': 'Jag älskar dig: En skilsmässokomedi',
+    'is': 'Ég man þig',
+    'ar': 'دفعة القاهرة',
+    'ja': '忍者ハットリくん',
+    'zh': 'Broker - 心跳源计划; 海的儿子',
+    'ko': '반드시 잡는다; 최강전사 미니특공대 : 영웅의 탄생',
+}.items()}
 
 
 def main(dry_run: bool = False):
     cat = load_catalog()
-    titles = title_sources(cat)
-    descriptions = [translate.detect_lang(d) for d in cat.description]
-    votes = pd.Series(0, index=cat.id)
-    ratings = ROOT / 'data' / 'ratings.parquet'
-    if ratings.exists():
-        votes = pd.read_parquet(ratings).drop_duplicates('id').set_index('id').num_votes.reindex(cat.id).fillna(0)
-
-    out = pd.DataFrame({'id': cat.id, 'title_en': cat.title, 'description_en': cat.description,
-                        'lang_title': titles, 'lang_description': descriptions})
-    for field, lang_col, en_col in (('title', 'lang_title', 'title_en'),
-                                    ('description', 'lang_description', 'description_en')):
-        todo = [i for i, lang in enumerate(out[lang_col]) if lang not in ('en', 'und')]
-        # non-Latin scripts first (unreadable and unsearchable as they are), then the most-voted titles
-        todo.sort(key=lambda i: (out[lang_col][i] not in translate.SCRIPTS.values(), -votes.iloc[i]))
-        texts, langs = [cat[field][i] for i in todo], [out[lang_col][i] for i in todo]
-        print(f'{field}: {len(todo)} non-English, {sum(map(len, texts))} characters, '
+    picked = {title: lang for lang, titles in TITLES.items() for title in titles}
+    out = pd.DataFrame({'id': cat.id, 'title_en': None, 'description_en': None,
+                        'lang_title': [picked.get(t) or translate.detect_lang(t) for t in cat.title],
+                        'lang_description': [translate.detect_lang(d) for d in cat.description]})
+    todo = {'title': [i for i, t in enumerate(cat.title) if t in picked],
+            'description': [i for i, lang in enumerate(out.lang_description) if lang not in ('en', 'und')]}
+    for field, rows in todo.items():
+        lang_col = out[f'lang_{field}']
+        rows.sort(key=lambda i: lang_col[i] not in translate.SCRIPTS.values())  # unreadable scripts first
+        texts, langs = [cat[field][i] for i in rows], [lang_col[i] for i in rows]
+        print(f'{field}: {len(rows)} to translate, {sum(map(len, texts))} characters, '
               f'{dict(collections.Counter(langs).most_common())}')
         if dry_run:
-            print('  ' + ' | '.join(texts[:80]))
+            print('  ' + ' | '.join(texts))
             continue
-        out.loc[todo, en_col] = translate.to_english(texts, langs)
+        english = translate.to_english(texts, langs)
+        out.loc[rows, f'{field}_en'] = [e if e != t else None for e, t in zip(english, texts)]
         cache = translate.load_cache()
         cached = set(zip(cache.source, cache.src_lang))
-        left = [(t, lang) for t, lang in zip(texts, langs) if (t, lang) not in cached]
-        print(f'  translated {len(todo) - len(left)}, left {len(left)} ({sum(len(t) for t, _ in left)} characters); '
-              f'by language: {dict(collections.Counter(lang for t, lang in zip(texts, langs) if (t, lang) in cached))}')
+        done = collections.Counter(lang for t, lang in zip(texts, langs) if (t, lang) in cached)
+        left = [t for t, lang in zip(texts, langs) if (t, lang) not in cached]
+        print(f'  translated {sum(done.values())} {dict(done)}, '
+              f'left {len(left)} ({sum(map(len, left))} characters)')
     if not dry_run:
         OUT.parent.mkdir(parents=True, exist_ok=True)
-        out.replace({'lang_title': {'autodetect': 'und'}}).to_parquet(OUT, index=False)
+        out.to_parquet(OUT, index=False)
         print(f'wrote {OUT} ({len(out)} rows)')
 
 
