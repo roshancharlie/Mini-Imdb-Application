@@ -107,7 +107,7 @@ level is recall-weighted and low against a label as broad as genre.
 
 | use | verdict | why |
 |---|---|---|
-| (a) same-niche signal | ship, as an optional hook (`niche_bonus`) | +0.002 [+0.001, +0.004] over the app baseline, genres and long tail unchanged. Small: the size of the clade bonus tried before (+0.003). `app.py` is not wired up. |
+| (a) same-niche signal | marginal: keep the hook (`niche_bonus`), do not wire it into the app yet | +0.002 [+0.001, +0.004] over the app baseline, genres and long tail unchanged, but a near-identical rebuild gave +0.001 [-0.002, +0.004] (see the stability warning below). |
 | (b) cap per niche | do not ship | every N lowers nDCG. Cap 3 costs 0.004 for +0.03 genres; DPP 0.1 costs the same for +0.21 genres. |
 | (c) niche explore slot | do not ship | +0.04 genres for -0.001 (CI includes 0). A plain "add a new genre" slot gets +0.77 genres for -0.003. |
 
@@ -137,3 +137,38 @@ adventure" are loose; cast and director words can group by people rather than th
 placeholder rows ("ACT 2 - TITLE 6") that form niches of their own; some names are off (industry comes from the
 first known language or country). The six builds differ by under 0.002 on the tuning half, so the choice of
 `hybrid` over `lang` is close to noise.
+
+## Zero-mean and All-but-the-Top
+
+Mu & Viswanath, "All-but-the-Top: Simple and Effective Postprocessing for Word Representations", ICLR 2018
+(arXiv 1702.01417). Own implementation: `research/niches_abtt.py`.
+
+Length of the mean of the unit embeddings: 0.701
+
+| embedding | tune nDCG@10 | held-out nDCG@10 | minus raw, 95% CI | embedding + year only, held-out | minus raw, 95% CI |
+|---|---|---|---|---|---|
+| raw (shipped) | 0.3882 | 0.389 | +0.0000 [+0.0000, +0.0000] | 0.277 | +0.0000 [+0.0000, +0.0000] |
+| zero-mean only | 0.3867 | 0.390 | +0.0006 [-0.0038, +0.0050] | 0.276 | -0.0013 [-0.0066, +0.0036] |
+| zero-mean, remove 1 PC | 0.3845 | 0.387 | -0.0029 [-0.0073, +0.0015] | 0.267 | -0.0102 [-0.0159, -0.0050] |
+| zero-mean, remove 2 PC | 0.3783 | 0.381 | -0.0080 [-0.0126, -0.0033] | 0.255 | -0.0219 [-0.0280, -0.0162] |
+| zero-mean, remove 3 PC | 0.3736 | 0.378 | -0.0114 [-0.0161, -0.0069] | 0.250 | -0.0267 [-0.0333, -0.0208] |
+| zero-mean, remove 5 PC | 0.3675 | 0.373 | -0.0162 [-0.0210, -0.0114] | 0.240 | -0.0367 [-0.0435, -0.0304] |
+
+| niches built from | niches | unassigned | median size | at 60 | subjects B3 P / R / F0.5 | AMI | genres B3 P / R / F0.5 | AMI | best bonus (tune) | with that bonus, held-out nDCG@10 minus app baseline |
+|---|---|---|---|---|---|---|---|---|---|---|
+| raw (shipped) | 1498 | 24.9% | 8 | 4 | 0.503 / 0.468 / 0.495 | 0.107 | 0.525 / 0.027 / 0.113 | 0.296 | 0.05 | +0.0011 [-0.0021, +0.0043] |
+| zero-mean only | 1501 | 17.8% | 9 | 0 | 0.513 / 0.480 / 0.506 | 0.128 | 0.530 / 0.025 / 0.106 | 0.308 | 0.05 | +0.0018 [-0.0013, +0.0049] |
+| zero-mean, remove 1 PC | 1519 | 17.2% | 9 | 2 | 0.523 / 0.483 / 0.515 | 0.142 | 0.521 / 0.024 / 0.101 | 0.304 | 0.05 | +0.0012 [-0.0019, +0.0043] |
+| zero-mean, remove 2 PC | 1529 | 17.2% | 9 | 1 | 0.518 / 0.473 / 0.509 | 0.121 | 0.507 / 0.025 / 0.103 | 0.294 | 0.05 | +0.0029 [+0.0001, +0.0059] |
+| zero-mean, remove 3 PC | 1511 | 18.3% | 8 | 2 | 0.518 / 0.488 / 0.511 | 0.118 | 0.504 / 0.026 / 0.108 | 0.293 | 0.05 | +0.0034 [+0.0005, +0.0064] |
+| zero-mean, remove 5 PC | 1521 | 17.8% | 9 | 0 | 0.517 / 0.479 / 0.509 | 0.132 | 0.494 / 0.025 / 0.104 | 0.286 | 0.02 | +0.0026 [+0.0009, +0.0042] |
+
+- Recommendations: mean-centring alone changes nothing (+0.0006, CI spans 0); every removed component lowers
+  held-out nDCG@10. The tuning half also prefers the raw embeddings. So no `data/index/abtt.npz` is saved.
+- Niches: centring alone cuts the unassigned share from 24.9% to 17.8% and raises subject AMI from 0.107 to 0.128
+  (one build each, no interval). Removing components adds little beyond that. The nDCG effect of its niche bonus
+  is not distinguishable from 0, so the shipped build stays on raw embeddings. Worth revisiting if coverage matters.
+- Stability warning: the "raw" row rebuilds the shipped niches from the same vectors re-normalised in memory. It
+  gives 1498 niches (not 1464) and a same-niche bonus of +0.0011 [-0.0021, +0.0043] (not +0.002). Niche membership
+  moves with float noise, and the gain in (a) is at the edge of what this data can show. Do not pick D from the
+  last column: that would be selecting on the held-out half.

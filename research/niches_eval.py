@@ -53,7 +53,8 @@ class Eval:
         self.sub = self.cat.iloc[self.cand].reset_index(drop=True)
         self.data = Data(self.sub, truths['all'], queries)
         self.R = Recommender.load()
-        self.S = self.R.scores(self.cand)[self.cand].astype(np.float32)    # candidates x candidates
+        self.S = np.hstack([self.R.scores(self.cand[s:s + 500])[self.cand].astype(np.float32)   # chunked: memory
+                            for s in range(0, len(self.cand), 500)])          # candidates x candidates
         np.fill_diagonal(self.S, -np.inf)
         self.genres = list(self.sub.genres)
 
