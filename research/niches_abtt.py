@@ -12,7 +12,7 @@ from sklearn.preprocessing import normalize
 from niches_eval import BONUS, Eval, bcubed, bn, ndcg, one_label
 from mini_imdb.recommend.similar import Recommender
 
-DEPTHS = [None, 0, 1, 2, 3, 5]
+DEPTHS = [0, 1, 2, 3, 5]
 
 
 def abtt(X, d):
@@ -31,27 +31,22 @@ def self_check():
     assert np.allclose(y @ components[0], 0, atol=1e-5) and np.allclose(np.linalg.norm(y, axis=1), 1)
 
 
-def main():
-    self_check()
-    args = argparse.ArgumentParser()
-    args.add_argument('--movielens', type=Path, required=True)
-    ev = Eval(args.parse_args().movielens)
+def compare(ev, variants):
+    """Recommendation effect and niche quality of each (label, unit embeddings); the first is the shipped one."""
     data, tune, test = ev.data, ev.data.tune, ev.data.test
     wikidata = bn.load_wikidata()
     region = bn.regions(ev.R.cat, wikidata)
     subjects = dict(zip(wikidata.id, wikidata.subjects))
     weak = one_label([list(subjects.get(i, [])) for i in ev.cat.id], -1)
     genres = one_label(list(ev.cat.genres), 1)
-    emb, shipped = ev.R.emb.copy(), ev.S.copy()
+    emb, shipped = ev.R.emb.copy(), ev.S.copy()      # variants[0] must be these raw vectors
     E0 = emb[ev.cand] @ emb[ev.cand].T
     content0 = (ev.R.counts[ev.cand] @ ev.R.counts[ev.cand].T).toarray()
 
-    base, rows = {}, []
-    print(f'Length of the mean of the unit embeddings: {np.linalg.norm(emb.mean(0)):.3f}\n')
+    base = {}
     print('| embedding | tune nDCG@10 | held-out nDCG@10 | minus raw, 95% CI | embedding + year only, held-out '
           '| minus raw, 95% CI |\n|---|---|---|---|---|---|')
-    for d in DEPTHS:
-        X = emb if d is None else abtt(emb, d)[0]
+    for label, X in variants:
         E = X[ev.cand] @ X[ev.cand].T
         cells = []
         # 'only' drops the word counts, so the effect on the embedding is not diluted by them
@@ -65,16 +60,14 @@ def main():
             cells.append(f'{x.mean():.3f} | {(x - base[name]).mean():+.4f} [{lo:+.4f}, {hi:+.4f}]')
             if name == 'blend':
                 t = ndcg(ev.top(ev.orders(tune, diversity=0)), data.truth[:, tune]).mean()
-        label = 'raw (shipped)' if d is None else ('zero-mean only' if d == 0 else f'zero-mean, remove {d} PC')
         print(f'| {label} | {t:.4f} | {" | ".join(cells)} |', flush=True)
-        rows.append((label, X))
 
     print('\n| niches built from | niches | unassigned | median size | at 60 | subjects B3 P / R / F0.5 | AMI '
           '| genres B3 P / R / F0.5 | AMI | best bonus (tune) | with that bonus, held-out nDCG@10 minus app baseline |\n'
           '|---|---|---|---|---|---|---|---|---|---|---|')
     ev.S = shipped      # only the niches change from here on
     app = ndcg(ev.top(ev.orders(test)), data.truth[:, test])
-    for label, X in rows:
+    for label, X in variants:
         labels = bn.build(Recommender(ev.R.cat, ev.R.counts, X), region)[0]
         size = np.bincount(labels[labels >= 0])
         cells = []
@@ -88,6 +81,18 @@ def main():
         cells.append(f'{b} | {diff.mean():+.4f} [{lo:+.4f}, {hi:+.4f}]')
         print(f'| {label} | {len(size)} | {(labels < 0).mean():.1%} | {int(np.median(size))} | {(size == 60).sum()} '
               f'| {" | ".join(cells)} |', flush=True)
+    ev.S = shipped
+
+
+def main():
+    self_check()
+    args = argparse.ArgumentParser()
+    args.add_argument('--movielens', type=Path, required=True)
+    ev = Eval(args.parse_args().movielens)
+    emb = ev.R.emb.copy()
+    print(f'Length of the mean of the unit embeddings: {np.linalg.norm(emb.mean(0)):.3f}\n')
+    compare(ev, [('raw (shipped)', emb)] + [('zero-mean only' if d == 0 else f'zero-mean, remove {d} PC',
+                                            abtt(emb, d)[0]) for d in DEPTHS])
 
 
 if __name__ == '__main__':

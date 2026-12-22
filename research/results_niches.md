@@ -203,3 +203,49 @@ k = titles / 40.
   B-cubed precision is less than half. Not a replacement for `niches.parquet`; a better candidate for the (a) signal.
 - Scale: k-means fits 100k in about a minute; the exact-kNN graph needs about 13 minutes (projection) on this CPU.
   The 100k k-means timings use jittered copies of the 20k vectors, and both exclude embedding the new titles.
+
+## Wikipedia plot in the embedded text
+
+`research/niches_plot.py`, with English plots from the wiki scraper's snapshot of 2026-12-22 (CC BY-SA, not
+committed; coverage was still growing). Titles with a plot are embedded as "title. genres. description plot",
+cut at bge-small's 512 tokens.
+
+English plots: 8933 of 19679 titles, 73% of the evaluated films.
+
+| films ranked | queries | description only | with plot | paired diff, 95% CI | long tail: only -> plot |
+|---|---|---|---|---|---|
+| all evaluated films (6431) | 879 | 0.389 | 0.424 | +0.0341 [+0.0293, +0.0388] | 10.6% -> 5.5% |
+| only films with a plot (4700) | 847 | 0.406 | 0.430 | +0.0242 [+0.0195, +0.0290] | 6.2% -> 3.8% |
+
+| embedding | tune nDCG@10 | held-out nDCG@10 | minus raw, 95% CI | embedding + year only, held-out | minus raw, 95% CI |
+|---|---|---|---|---|---|
+| description only (shipped) | 0.3882 | 0.389 | +0.0000 [+0.0000, +0.0000] | 0.277 | +0.0000 [+0.0000, +0.0000] |
+| description + plot | 0.4277 | 0.424 | +0.0341 [+0.0294, +0.0391] | 0.343 | +0.0663 [+0.0570, +0.0748] |
+
+| niches built from | niches | unassigned | median size | at 60 | subjects B3 P / R / F0.5 | AMI | genres B3 P / R / F0.5 | AMI | best bonus (tune) | with that bonus, held-out nDCG@10 minus app baseline |
+|---|---|---|---|---|---|---|---|---|---|---|
+| description only (shipped) | 1498 | 24.9% | 8 | 4 | 0.503 / 0.468 / 0.495 | 0.107 | 0.525 / 0.027 / 0.113 | 0.296 | 0.05 | +0.0011 [-0.0021, +0.0043] |
+| description + plot | 1458 | 26.8% | 8 | 5 | 0.487 / 0.469 / 0.483 | 0.118 | 0.520 / 0.026 / 0.107 | 0.293 | 0.05 | +0.0052 [+0.0019, +0.0086] |
+
+- **This is the largest gain found here, and it is a recommender change rather than a niche one:** +0.034 held-out
+  nDCG@10 on the shipped blend, with the tuning half agreeing (0.388 to 0.428).
+- Part of it is a popularity shortcut: titles with a plot are better known. Ranking only among films that all have
+  one, the gain is still +0.024, and the long-tail share of the lists still falls.
+- Not yet checked: a shuffled-plot control, plot length, TV shows, other embedding weights, and whether plot and
+  popularity still overlap inside the restricted set. Verify independently before changing `data/index`.
+- With plot vectors the niches look about the same on weak labels; their same-niche bonus is +0.005.
+
+## Tested
+
+- Graph niches on bge, bge + language/country, and the shipped hybrid, k = 10 and 20.
+- Same-niche and same-family bonus, caps of 1, 2, 3 and 5, an explore slot, each with non-niche controls.
+- Mean-centring and All-but-the-Top (D = 1, 2, 3, 5); MiniBatchKMeans and EMA k-means (3 seeds); plots.
+
+## Not tested
+
+- TV shows and mixed lists (MovieLens has only films).
+- Stability of the graph niches across Louvain seed sets and data changes (known to move, not measured).
+- People-overlap edges in the graph (research-people reports +0.007 as a ranking signal, not as niches).
+- k-means seeding the graph, size-capped k-means, other sizes of k, thresholds, resolution or consensus share.
+- The 100k catalogue itself: timings are projections, and the exact kNN may need batching tuned for memory there.
+- The name quality beyond a spot check.
