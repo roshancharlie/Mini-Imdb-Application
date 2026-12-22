@@ -74,6 +74,12 @@ Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (8
 | Smith–Waterman alignment (genetics) for search | Ties edit distance and is slower | No |
 | Immune-style negative selection for "less like this" | Small signal, no top-10 gain | No |
 | Ecology's Hill numbers as a diversity metric | Same ranking of methods as a genre count | Used in evaluation |
+| Heat diffusion on the film graph (physics, Zhou et al. 2010) | +0.008 nDCG on held-out films, but 0.6 fewer genres in the top 10 | No |
+| Tanimoto word-set similarity (chemistry) | +0.006 alone, −0.022 inside the shipped blend | No |
+| Year-decay curve shapes (exponential, Gaussian, power law) | No difference | Kept exponential |
+| Gravity model, popularity as "mass" | Big nDCG gain, mostly popularity bias: popularity alone beats the content blend without the year bonus | No; at most a "well-known films" option |
+| Family-tree clustering of films (phylogenetics) | +0.002, not significant | No |
+| Temperature sampling for "surprise me" (statistical physics) | −0.003 at T = 0.25, +0.06 genres | Candidate for a surprise button |
 
 ## Setup
 
