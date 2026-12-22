@@ -113,43 +113,47 @@ def load_input(path) -> list[dict]:
         lang = next((wiki.LANGS[n] for n in (spoken if spoken is not None and not isinstance(spoken, (str, float)) else [])
                      if wiki.LANGS.get(n, 'en') != 'en'), None)
         native = _native_of(r.get('native_wiki'))
-        out.append({'id': _text(r.get('id')) or qid, 'qid': qid, 'lang': native[0] if native else lang, 'native': native,
+        out.append({'id': _text(r.get('id')) or _text(r.get('catalogue_id')) or qid, 'qid': qid, 'lang': native[0] if native else lang, 'native': native,
                     'en': _text(r.get('wikipedia_title')) or _text(r.get('enwiki_title')),
                     'has_native': 'native_wiki' in df.columns})
     return [r for r in out if r['id']]
 
 
+def batches(kind: str):
+    """The cached {key: value} batches, one at a time: all pages at once would not fit in memory at 100k."""
+    for path in sorted(RAW.glob(f'{kind}.*.json.gz')):
+        yield json.loads(gzip.decompress(path.read_bytes()))
+
+
 def cached(kind: str) -> dict:
-    out = {}
-    for path in RAW.glob(f'{kind}.*.json.gz'):
-        out |= json.loads(gzip.decompress(path.read_bytes()))
-    return out
+    return {k: v for batch in batches(kind) for k, v in batch.items()}
 
 
-def fetch_all(kind: str, keys, get) -> dict:
+def fetch_all(kind: str, keys, get) -> None:
     """get(batch of 50) -> {key: value} for every key not yet cached; one cache file per batch."""
-    done = cached(kind)
-    todo = sorted(set(keys) - set(done))
+    done = {k for batch in batches(kind) for k in batch}
+    todo = sorted(set(keys) - done)
     print(f'{kind}: {len(done)} cached, {len(todo)} to fetch', flush=True)
-    start, fetched = time.monotonic(), 0
+    start, fetched, failed = time.monotonic(), 0, 0
     for i in range(0, len(todo), 50):
         batch = todo[i:i + 50]
         try:
             got = get(batch)
         except (requests.RequestException, ValueError) as e:  # left uncached: the next run tries again
             print(f'{kind} batch {i // 50} failed: {e!r:.200}', flush=True)
+            failed += 1
+            if failed == 5:  # five in a row, each already retried: blocked or offline, so stop asking
+                raise SystemExit('stopped after 5 failed batches in a row; run again later to resume')
             continue
-        new = {k: got.get(k) for k in batch}
+        failed = 0
         path = RAW / f'{kind}.{hashlib.sha1(json.dumps(batch).encode()).hexdigest()}.json.gz'
         tmp = path.with_suffix('.tmp')
-        tmp.write_bytes(gzip.compress(json.dumps(new).encode()))
+        tmp.write_bytes(gzip.compress(json.dumps({k: got.get(k) for k in batch}).encode()))
         tmp.replace(path)
-        done |= new
         fetched += len(batch)
         if i // 50 % 10 == 0 or i + 50 >= len(todo):
             rate = fetched / max(time.monotonic() - start, 1) * 60
             print(f'{kind}: {i + len(batch)}/{len(todo)}, {rate:.0f} pages/min', flush=True)
-    return done
 
 
 def _wikitext(lang):
@@ -167,7 +171,8 @@ def fetch(rows: list[dict]) -> None:
     RAW.mkdir(parents=True, exist_ok=True)
     fetch_all('en', [r['en'] for r in rows if r['en']], _wikitext('en'))
     # with a native_wiki column the input already names the native page: skip Wikidata
-    links = fetch_all('sitelinks', [r['qid'] for r in rows if r['qid'] and not r['has_native']], _sitelinks)
+    fetch_all('sitelinks', [r['qid'] for r in rows if r['qid'] and not r['has_native']], _sitelinks)
+    links = cached('sitelinks')
     wanted = {}
     for r in rows:
         if native := _native(r, links):
@@ -203,24 +208,27 @@ def parse(job: tuple) -> dict:
 
 
 def build(rows: list[dict], out) -> pd.DataFrame:
-    links, english = cached('sitelinks'), cached('en')
-    natives, jobs, seen = {}, [], set()
+    links = cached('sitelinks')
+    wanted, seen = {}, set()  # cache kind -> page title -> the catalogue rows that want it
     for r in rows:
         if r['id'] in seen:
             continue
         seen.add(r['id'])
         native = _native(r, links)
         others = links.get(r['qid']) or ({native[0]: native[1]} if native else {})
-        if page := english.get(r['en']):
-            jobs.append((r['id'], r['qid'], 'en', page, others))
+        if r['en']:
+            wanted.setdefault('en', {}).setdefault(r['en'], []).append((r['id'], r['qid'], 'en', others))
         if native:
             lang, title = native
-            if lang not in natives:
-                natives[lang] = cached(f'native-{lang}')
-            if page := natives[lang].get(title):
-                jobs.append((r['id'], r['qid'], lang, page, others))
+            wanted.setdefault(f'native-{lang}', {}).setdefault(title, []).append((r['id'], r['qid'], lang, others))
+    parsed = []
     with ProcessPoolExecutor() as pool:
-        df = pd.DataFrame(pool.map(parse, jobs, chunksize=50), columns=COLUMNS)
+        for kind, by_title in wanted.items():
+            for batch in batches(kind):
+                jobs = [(key, qid, lang, page, others) for title, page in batch.items() if page
+                        for key, qid, lang, others in by_title.pop(title, ())]
+                parsed += pool.map(parse, jobs, chunksize=10)
+    df = pd.DataFrame(parsed, columns=COLUMNS)
     tmp = out.with_suffix('.tmp')
     df.to_parquet(tmp, index=False)
     tmp.replace(out)
