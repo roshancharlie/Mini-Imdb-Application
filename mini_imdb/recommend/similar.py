@@ -4,7 +4,7 @@ Vectors come from scripts/build_index.py; the weights below from eval/eval_recom
 """
 import json
 import re
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -118,11 +118,15 @@ class Recommender:
             seen.add((name, kind, year))
         return repeat
 
-    def reason(self, a: int, b: int) -> str:
-        x, y = self.cat.iloc[a], self.cat.iloc[b]
+    @cached_property
+    def _lists(self):
+        """reason() reads these per pick; pandas builds a new Series on every cat[col] or cat.iloc."""
+        return {c: self.cat[c].tolist() for c in ('directors', 'cast', 'genres', 'countries')}
 
+    def reason(self, a: int, b: int) -> str:
         def shared(col):
-            return [v for v in y[col] if v in x[col] and not v.isdigit()]
+            x, y = self._lists[col][a], self._lists[col][b]
+            return [v for v in y if v in x and not v.isdigit()]
 
         parts = []
         if d := shared('directors'):
