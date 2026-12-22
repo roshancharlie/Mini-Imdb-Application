@@ -143,6 +143,11 @@ def run(title, data, counts, emb, cand_cat, emb_w=0.35, year_w=0.2, tau=10):
     s = best(data, grid3, hybrid(C))
     table.scores('control: cosine hybrid retuned (emb share, year w, decay)', s, hybrid(C))
 
+    for name in KERNELS:                                                        # 1 physics: decay shape
+        def score(s, q, name=name):
+            return content[:, q] + data.year(s[0], s[1], name)[:, q]
+        table.scores(f'1 {name} year bonus (w, scale)', best(data, list(itertools.product(W, TAU)), score), score)
+
     return table.base[0]
 
 
