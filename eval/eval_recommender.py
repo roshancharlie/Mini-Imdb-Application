@@ -212,10 +212,44 @@ def quality_table(bench, R, halves):
             say(f'| {half} | {w} | {x.mean():.3f} | {(x - base).mean():+.3f} {ci(x - base)} |')
 
 
+def reranked(bench, R, S, name, d):
+    """top (K, n_queries) after re-ranking each query's most similar titles the way similar() does."""
+    pools = np.argsort(-S, axis=0, kind='stable')[:similar.POOL]
+    return np.array([pools[R.rerank(bench.cand[pool], S[pool, j], K, d, name), j] for j, pool in enumerate(pools.T)]).T
+
+
+def genre_count(bench, top):
+    """Mean number of distinct genres in a top 10."""
+    genres = bench.cat.genres.iloc[bench.cand].tolist()
+    return np.mean([len(set().union(*(genres[t] for t in col))) for col in top.T])
+
+
+def earlier_setup(bench, q):
+    """The ladder measured in earlier experiments: every tag field once, no director or release-year token."""
+    start = dict(weights=dict(description=1, genres=1, type=1, year=0, age_rating=1, country=1, cast=1,
+                              directors=0, title=0),
+                 cast_top=3, saturate=None, emb_title=True, emb_w=0.35, year_w=0.0, year_decay=10)
+    gains = bench.truths['all'][:, q]
+    say("The earlier experiments' setup rebuilt, held-out half (their number in brackets):")
+    say()
+    say('| step | nDCG@10 | 95% CI | genres in top 10 |')
+    say('|---|---|---|---|')
+    for label, change, d in [('word-count cosine (0.232)', dict(emb_w=0.0), 0),
+                             ('+ bge-small, weight 0.35 (0.249)', {}, 0),
+                             ('+ title words in counts (0.243)', dict(weights={**start['weights'], 'title': 1}), 0),
+                             ('+ year bonus (0.370)', dict(year_w=0.2), 0),
+                             ('+ year bonus + MMR diversity 0.1 (0.368)', dict(year_w=0.2), 0.1)]:
+        R = bench.recommender({**start, **change})
+        S = bench.scores(R, q)
+        top = reranked(bench, R, S, 'mmr', d) if d else top_k(S)
+        x = ndcg(top, gains)
+        say(f'| {label} | {x.mean():.3f} | {ci(x).replace("+", "")} | {genre_count(bench, top):.2f} |')
+    say()
+
+
 def diversity_tables(bench, R, halves):
     """Every strategy at several levels. The default is picked on the tuning half only: most genres in the top 10
     among settings whose nDCG is within 0.005 of no diversity."""
-    genres = [set(g) for g in bench.cat.genres.iloc[bench.cand]]
     settings = [('mmr', 0.0)] + [(name, d) for name in STRATEGIES for d in (0.05, 0.1, 0.2)]
     sample = bench.cat.id.iloc[rng.choice(len(bench.cat), 100, replace=False)]
     ms = {}
@@ -228,18 +262,16 @@ def diversity_tables(bench, R, halves):
     for half, q in halves:
         S = bench.scores(R, q)
         gains = bench.truths['all'][:, q]
-        pools = np.argsort(-S, axis=0, kind='stable')[:similar.POOL]
         say(f'**{half}**')
         say()
         say('| strategy | diversity | nDCG@10 | 95% CI | minus no diversity, 95% CI | genres in top 10 | ms per call |')
         say('|---|---|---|---|---|---|---|')
         found = {}
         for name, d in settings:
-            top = np.array([pools[R.rerank(bench.cand[pools[:, j]], S[pools[:, j], j], K, d, name), j]
-                            for j in range(len(q))]).T
+            top = reranked(bench, R, S, name, d)
             x = ndcg(top, gains)
             base = x if not d else base
-            kinds = np.mean([len(set().union(*(genres[t] for t in col))) for col in top.T])
+            kinds = genre_count(bench, top)
             found[name, d] = (kinds, (x - base).mean())
             say(f'| {name if d else "none"} | {d} | {x.mean():.3f} | {ci(x).replace("+", "")} | '
                 f'{(x - base).mean():+.3f} {ci(x - base)} | {kinds:.2f} | {ms[name, d]:.0f} |')
@@ -283,19 +315,15 @@ def main():
     say()
     say('"Shipped" is `Recommender.load()` (saved data/index files, default weights, similar.py scoring).')
     say()
-    for split, q in [('held-out half', test_q), ('second random split', np.random.default_rng(1).permutation(queries)[:len(test_q)])]:
-        S = bench.scores(shipped, q)
-        ship = ndcg(top_k(S), truths['all'][:, q])
-        olds = [bench.old_app(q, seed) for seed in (42, 7)]
-        say(f'**{split}** (nDCG@10)')
-        say()
-        say('| system | nDCG@10 | 95% CI |')
-        say('|---|---|---|')
-        for name, x in [('old app, SVD seed 42', olds[0]), ('old app, SVD seed 7', olds[1]),
-                        ('shipped, no diversity', ship)]:
-            say(f'| {name} | {x.mean():.3f} | {ci(x).replace("+", "")} |')
-        say(f'| shipped minus old app (paired) | {(ship - olds[0]).mean():+.3f} | {ci(ship - olds[0])} |')
-        say()
+    S = bench.scores(shipped, test_q)
+    ship = ndcg(top_k(S), truths['all'][:, test_q])
+    olds = [bench.old_app(test_q, seed) for seed in (42, 7)]
+    say('| system | nDCG@10 | 95% CI |')
+    say('|---|---|---|')
+    for name, x in [('old app, SVD seed 42', olds[0]), ('old app, SVD seed 7', olds[1]), ('shipped, no diversity', ship)]:
+        say(f'| {name} | {x.mean():.3f} | {ci(x).replace("+", "")} |')
+    say(f'| shipped minus old app (paired) | {(ship - olds[0]).mean():+.3f} | {ci(ship - olds[0])} |')
+    say()
 
     say('Parts of the shipped setup, held-out half (each row removes or changes one thing):')
     say()
@@ -309,6 +337,7 @@ def main():
         say(f'| {label} | {x.mean():.3f} | {(x - full).mean():+.3f} {ci(x - full)} |')
     say()
 
+    earlier_setup(bench, test_q)
     say('## Is the year bonus a MovieLens cohort artefact?')
     say()
     say('Same comparison with co-likes counted only among users whose rated films span >= 20 release years '
