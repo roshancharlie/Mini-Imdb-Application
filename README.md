@@ -43,9 +43,10 @@ Ground truth comes from MovieLens 32M users who rated both films 4 or higher (co
 | + bge-small embeddings | 0.243 | [0.231, 0.256] |
 | + year bonus | 0.357 | [0.342, 0.372] |
 | + tuned field weights | 0.389 | [0.375, 0.404] |
-| **Shipped** (+ same original language, +0.1) | **0.407** | +0.018 [+0.014, +0.021] over 0.389 |
+| + same original language, +0.1 | 0.407 | +0.018 [+0.014, +0.021] over 0.389 |
+| **Shipped** (+ English Wikipedia plot in the embedding text) | **0.429** | [0.415, 0.443]; +0.022 [+0.018, +0.027] over 0.407 |
 
-Caveat: much of the gain comes from the year bonus (−0.091 without it). Part of that may be MovieLens users liking films from their own era rather than real similarity. A check limited to users who rated films spanning 20+ release years still found +0.090, but it keeps 90% of users, so it's weak evidence. TV shows aren't evaluated, because MovieLens has none. The language bonus uses Wikidata's original language, else the first production country (66% of titles); placebos in `research/results_recommender_v2.md` (shuffled languages, a bonus for merely having one) gain +0.006 at most.
+Caveat: much of the gain comes from the year bonus (−0.091 without it). Part of that may be MovieLens users liking films from their own era rather than real similarity. A check limited to users who rated films spanning 20+ release years still found +0.090, but it keeps 90% of users, so it's weak evidence. TV shows aren't evaluated, because MovieLens has none. The language bonus uses Wikidata's original language, else the first production country (66% of titles); placebos in `research/results_recommender_v2.md` (shuffled languages, a bonus for merely having one) gain +0.006 at most. The plot gain survives a placebo (another film's plot of the same length: +0.002) in `research/results_recommender_v2.md`; it also halves the share of picks with under 1,000 IMDb votes (10.6% to 5.5%), and the placebo does the same, so that comes from mixing films with and without a plot.
 
 ### Sentiment
 
@@ -84,6 +85,7 @@ Build the local data (all of it goes into `data/`, which is gitignored):
 ```bash
 python scripts/download_data.py imdb                    # IMDb ratings files
 python -c "from mini_imdb.data.ratings import build_ratings; build_ratings()"
+python -m scripts.scrape_wikipedia                      # optional, hours: Wikipedia plots the index embeds
 python scripts/build_index.py                           # recommender vectors (uses torch once)
 python -m scripts.fetch_reviews                         # offline reviews (Stanford IMDb set)
 python -m scripts.train_sentiment                       # sentiment model (GPU optional)
