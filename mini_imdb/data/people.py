@@ -19,6 +19,7 @@ from mini_imdb.data.wikidata import FILM_TYPES, SHOW_TYPES, SPARQL, _throttle, m
 API = 'https://www.wikidata.org/w/api.php'
 HEADERS = {'User-Agent': 'mini-imdb/2.0 (portfolio project)', 'Accept': 'application/sparql-results+json'}
 MAPPING = ROOT / 'data' / 'wikidata.parquet'
+STARRING = ROOT / 'data' / 'starring.parquet'
 BUDGET = 16  # seconds a UI call may spend on the network, retries included
 ERRORS = (OSError, ValueError, KeyError)  # requests' errors are OSErrors, a truncated body is a ValueError
 LABELS = 'SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }'
@@ -94,23 +95,40 @@ def _credit_rows(qid: str) -> list[dict]:
                    f'wd:{qid} ?prop ?p. {LABELS} }}', time.monotonic() + BUDGET)
 
 
-def credits(title_id: str) -> list[dict]:
-    """[{'qid', 'name', 'role': 'director'|'actor'}]: directors, then cast, each in catalogue billing order."""
+@lru_cache(maxsize=1)
+def _starring() -> dict:
+    """catalogue id -> [(qid, name)] in infobox order, from scripts/build_starring.py; {} until it is built."""
     try:
-        qid = _catalogue()[0].get(title_id)
-        if not qid:
-            return []
-        rows = _credit_rows(qid)
+        s = pd.read_parquet(STARRING).sort_values(['id', 'order'])
+    except ERRORS:
+        return {}
+    return {i: list(zip(g.qid, g.name)) for i, g in s.groupby('id')}
+
+
+def credits(title_id: str) -> list[dict]:
+    """[{'qid', 'name', 'role': 'director'|'actor'}]: directors, then cast, each in catalogue billing order.
+
+    Cast is Wikidata's plus the people linked in the title's Wikipedia infobox `starring` field."""
+    try:
         cat = load_catalog()
         row = cat[cat.id == title_id].iloc[0]
-    except ERRORS:
+        qid = _catalogue()[0].get(title_id)
+    except (*ERRORS, IndexError):
         return []
+    try:
+        rows = _credit_rows(qid) if qid else []
+    except ERRORS:
+        rows = []  # Wikidata unreachable: the infobox cast can still show
+    starring = _starring().get(title_id, [])
+    rows = [{'p': q, 'pLabel': n, 'role': 'actor'} for q, n in starring] + rows  # Wikidata's label wins
+    infobox = {q: i for i, (q, _) in enumerate(starring)}
     out = []
     for role, billed in (('director', row.directors), ('actor', row.cast)):
         order = {match_key(n): i for i, n in enumerate(billed)}
         people = {r['p']: r['pLabel'] for r in rows
                   if r['role'] == role and QID.fullmatch(r['p']) and not QID.fullmatch(r['pLabel'])}
-        ranked = sorted(people.items(), key=lambda p: (order.get(match_key(p[1]), len(order)), int(p[0][1:])))
+        ranked = sorted(people.items(), key=lambda p: (order.get(match_key(p[1]), len(order)),
+                                                       infobox.get(p[0], len(infobox)), int(p[0][1:])))
         out += [{'qid': q, 'name': n, 'role': role} for q, n in ranked]
     return out
 
