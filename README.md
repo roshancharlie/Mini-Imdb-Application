@@ -14,7 +14,7 @@ Search, recommendations and review analysis for **19,679 movies and TV shows** o
 | **Weekend playlist** | Pick films you liked and how many hours you have. The app fills the time with films ordered opener → main → closer, with a spread of genres and an optional mood. |
 | **Review analyzer** | Paste reviews and see positive/negative for each, with sentiment per aspect (acting, story, visuals, music, pacing). |
 
-The app runs without any API key. A `TMDB_API_KEY` adds posters and live reviews.
+The app needs no API key: critics' reviews and images come from Wikipedia.
 
 ## How it works
 
@@ -97,7 +97,6 @@ python app.py                                           # http://127.0.0.1:7860
 Optional:
 
 ```bash
-export TMDB_API_KEY=...                                 # posters and live reviews
 python -m scripts.translate_catalog                     # English titles (MyMemory, 5,000 free characters/day)
 python scripts/download_data.py movielens               # then: python eval/eval_recommender.py --movielens data/raw/movielens/ml-32m
 python -m eval.eval_search
@@ -110,7 +109,7 @@ Each tab works without its data and shows the command to build it.
 
 ```
 app.py                  Gradio app
-mini_imdb/data/         catalogue, IMDb ratings, TMDB, Wikidata, Wikipedia, translation
+mini_imdb/data/         catalogue, IMDb ratings, Wikidata, Wikipedia, translation
 mini_imdb/recommend/    similar titles, diversity re-rankers, playlist, acclaim
 mini_imdb/reviews/      sentiment, mood, review store
 mini_imdb/search/       autocomplete
@@ -131,7 +130,6 @@ notebooks/              the original 2023 notebooks
 | [MovieLens 32M](https://grouplens.org/datasets/movielens/) | evaluation only | research use. Downloaded, never committed |
 | [Stanford Large Movie Review Dataset](https://ai.stanford.edu/~amaas/data/sentiment/) | sentiment training and offline reviews | research use. Downloaded, never committed |
 | [Wikidata](https://www.wikidata.org) / [Wikipedia](https://www.wikipedia.org) | open dataset fields | CC0 / CC BY-SA |
-| [TMDB](https://www.themoviedb.org) | optional posters and reviews | TMDB API terms (needs your own key). This product uses the TMDB API but is not endorsed or certified by TMDB |
 | [MyMemory](https://mymemory.translated.net) | translations | free anonymous tier |
 
 The app does not scrape IMDb.

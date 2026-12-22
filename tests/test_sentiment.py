@@ -3,11 +3,9 @@ import tarfile
 
 import numpy as np
 import pytest
-import requests
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
-from mini_imdb.data import tmdb
 from mini_imdb.data.catalog import load_catalog
 from mini_imdb.reviews import sentiment, store
 from mini_imdb.reviews.mood import mood_scores
@@ -79,46 +77,6 @@ def test_parse_and_reviews_for(monkeypatch, tmp_path):
     monkeypatch.setattr(store, 'PATH', tmp_path / 'r.parquet')
     assert store.reviews_for('tt0000002') == ['Dull.']
     assert store.reviews_for('tt9999999') == []
-
-
-def test_tmdb_without_key(monkeypatch):
-    monkeypatch.delenv('TMDB_API_KEY', raising=False)
-    monkeypatch.setattr(requests, 'get', lambda *a, **k: pytest.fail('no request without a key'))
-    assert tmdb.poster_url('Heat', 1995) is None
-    assert tmdb.reviews('Heat', 1995) == []
-
-
-def test_tmdb_mocked(monkeypatch):
-    class Response:
-        def __init__(self, data):
-            self.data = data
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return self.data
-
-    def get(url, params, **kwargs):
-        if url.endswith('/search/movie'):
-            return Response({'results': [{'id': 949, 'title': 'Heat', 'poster_path': '/h.jpg'}]})
-        return Response({'results': [{'content': 'one'}, {'content': 'two'}]})
-
-    monkeypatch.setenv('TMDB_API_KEY', 'test-key')
-    monkeypatch.setattr(requests, 'get', get)
-    tmdb._find.cache_clear()
-    tmdb._reviews.cache_clear()
-    assert tmdb.poster_url('Heat', 1995) == 'https://image.tmdb.org/t/p/w342/h.jpg'
-    assert tmdb.reviews('Heat', 1995, n=1) == ['one']
-
-    def timeout(*args, **kwargs):
-        raise requests.Timeout
-
-    monkeypatch.setattr(requests, 'get', timeout)
-    assert tmdb.poster_url('Ronin', 1998) is None
-    assert tmdb.reviews('Ronin', 1998) == []
-    tmdb._find.cache_clear()
-    tmdb._reviews.cache_clear()
 
 
 def test_mood_scores():
