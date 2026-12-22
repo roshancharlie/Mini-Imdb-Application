@@ -32,7 +32,7 @@ COLUMNS = {
     'awards_won, award_noms': 'number of P166 / P1411 statements in Wikidata (incomplete, not an official tally)',
     'subjects, original_language, narrative_locations': 'Wikidata P921, P364, P840 labels',
     'wikipedia_title, wikipedia_url, wikipedia_revid': 'the source article and revision (per-row attribution)',
-    'summary, plot, reception, production, release_text, accolades': 'article lead and sections, as plain text',
+    'summary, plot_text, reception, production, release_text, accolades': 'article lead and sections, as plain text',
     'infobox_*, budget_text, box_office_text': 'infobox values as written (free text, mixed currencies)',
     'wiki_categories': 'categories written in the article (template-added ones are absent)',
 }
@@ -100,7 +100,7 @@ vectors = load_dataset("<repo-id>", "embeddings")["train"]  # same ids, same ord
 | Kaggle [Netflix Movies and TV Shows](https://www.kaggle.com/datasets/shivamb/netflix-shows) by Shivam Bansal | catalogue | CC0: Public Domain (as declared by the uploader) |
 | Kaggle [Amazon Prime Movies and TV Shows](https://www.kaggle.com/datasets/shivamb/amazon-prime-movies-and-tv-shows) by Shivam Bansal | catalogue | CC0: Public Domain (as declared by the uploader) |
 | [Wikidata](https://www.wikidata.org) | ids, scores, awards, subjects | CC0 1.0 |
-| [English Wikipedia](https://en.wikipedia.org) | `summary`, `plot`, `reception`, `production`, `release_text`, `accolades`, infobox fields, `wiki_categories` | CC BY-SA 4.0 |
+| [English Wikipedia](https://en.wikipedia.org) | `summary`, `plot_text`, `reception`, `production`, `release_text`, `accolades`, infobox fields, `wiki_categories` | CC BY-SA 4.0 |
 | [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) | embeddings | MIT (model) |
 
 Kaggle licences were read from each dataset's Kaggle metadata.
@@ -153,7 +153,7 @@ Config `embeddings`: `id`, `embedding` (384 float32, unit length, so a dot produ
 - A static snapshot; catalogue files end in 2021 and scores, awards and articles change.
 - English-language sources: coverage is weaker for regional and non-English titles.
 - Infobox money and date fields are free text. Wikipedia tables (many accolade lists, box-office tables) are dropped.
-- Descriptions and article text contain spoilers (`plot`) and reflect their authors' biases.
+- Descriptions and article text contain spoilers (`plot_text`) and reflect their authors' biases.
 '''
 
 

@@ -36,7 +36,7 @@ def test_parse_article():
             'Liked.\n[[Category:2000 films]]')
     a = parse_article(text)
     assert a['summary'] == 'X is a film.'
-    assert a['plot'] == 'A man runs.'
+    assert a['plot_text'] == 'A man runs.'
     assert a['reception'].count('Liked.') == 1
     assert (a['budget_text'], a['infobox_country']) == ('US$5 million', 'India; France')
     assert a['wiki_categories'] == ['2000 films']
@@ -82,13 +82,13 @@ def test_schema_and_ids():
     df = pd.read_parquet(HF / 'titles.parquet')
     need = {'id', 'title', 'year', 'type', 'genres', 'description', 'platforms', 'decade', 'is_international',
             'wikidata_id', 'imdb_id', 'rt_score', 'metacritic', 'awards_won', 'award_noms', 'subjects',
-            'wikipedia_title', 'wikipedia_url', 'wikipedia_revid', 'summary', 'plot', 'reception', 'production',
+            'wikipedia_title', 'wikipedia_url', 'wikipedia_revid', 'summary', 'plot_text', 'reception', 'production',
             'budget_text', 'box_office_text', 'wiki_categories'}
     assert need <= set(df.columns)
     assert not {'imdb_rating', 'num_votes'} & set(df.columns)
     assert df.id.is_unique and df.id.isin(load_catalog().id).all()
     assert not df.platforms.map(lambda p: 'Disney+' in p).any()
-    has_text = df.summary.notna() | df['plot'].notna()
+    has_text = df.summary.notna() | df.plot_text.notna()
     assert df.loc[has_text, ['wikipedia_url', 'wikipedia_revid']].notna().all().all()
 
 
