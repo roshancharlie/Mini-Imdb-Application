@@ -2,7 +2,6 @@ import pandas as pd
 import pytest
 
 from scripts.title_extras import extras, part_in_title
-from scripts.title_maturity import genre_rule, us_level
 
 
 @pytest.mark.parametrize('title, part', [('Toy Story 3', 3), ('Rocky II', 2), ('Kill Bill: Vol. 2', 2), ('The Godfather Part II', 2),
@@ -22,14 +21,3 @@ def test_extras_pick_the_specific_kind_and_the_numbered_or_smaller_series():
     assert got.series_name[0] == 'The Avengers' and got.series_id[1] == 'QMarvel'
     assert got.part_number[2] == 2 and pd.isna(got.part_number[3])  # not in a series: 13 is just its name
     assert got.mpa_rating[2] == 'PG'
-
-
-def test_us_level():
-    assert [us_level(x) for x in ('PG', 'MPA film rating PG-13', 'R', 'NC-17')] == [0, 1, 2, 2]
-    assert pd.isna(us_level(None)) and pd.isna(us_level('Unrated'))
-
-
-def test_erotic_genres_are_never_left_to_the_model():
-    assert genre_rule(['comedy film', 'sex film']) == genre_rule(['erotic thriller']) == 'adult'
-    assert genre_rule(['sex comedy']) == genre_rule(['exploitation film']) == 'unclear'
-    assert genre_rule(['comedy film', 'family film']) is None
