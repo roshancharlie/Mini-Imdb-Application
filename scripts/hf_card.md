@@ -73,7 +73,8 @@ Config `embeddings`: `id`, `embedding` (384 float32, unit length, so a dot produ
 
 ## How the data was made
 
-- Vectors: `BAAI/bge-small-en-v1.5` over "title. genres. description". Wikipedia text is **not** embedded.
+- Vectors: `BAAI/bge-small-en-v1.5` over "title. genres. description plot_text" (cut at 512 tokens), so rows with a
+  Wikipedia plot embed CC BY-SA text.
 - Classifications: canonical genres (platform labels mapped onto one vocabulary), decade, is_international. {mood_note}
 - Matching: normalised title or alias, blocked on publication year (+-1), confirmed or rejected by director/cast
   overlap; `match_method` says which rows had that confirmation (`*title+people`) and which did not (`title+year`).

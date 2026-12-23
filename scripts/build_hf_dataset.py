@@ -74,8 +74,8 @@ def embeddings(cat: pd.DataFrame) -> np.ndarray:
         if cat.id.isin(rows).all():
             vectors = np.load(index / 'bge.npy')[cat.id.map(rows)].astype(np.float32)
             return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
-    from scripts.build_index import embed
-    return embed(cat).astype(np.float32)
+    from scripts.build_index import embed, plots
+    return embed(cat, plot=plots()).astype(np.float32)
 
 
 def main(out: Path = ROOT / 'data' / 'hf'):
