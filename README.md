@@ -46,6 +46,7 @@ All of it goes into `data/`, which is gitignored.
 ```bash
 python scripts/download_data.py imdb                    # IMDb ratings files
 python -c "from mini_imdb.data.ratings import build_ratings; build_ratings()"
+python scripts/download_describe.py                     # Describe a film: titles, vectors and model (about 330 MB)
 python -m scripts.fetch_reviews                         # offline reviews (Stanford IMDb set)
 python -m scripts.train_sentiment                       # sentiment model (GPU optional)
 python -m mini_imdb.data.wikidata                       # original languages, ids and awards
@@ -87,6 +88,7 @@ for title_id, score, reason in rec.similar('inception-2010', k=5):
 | Tab | What it does |
 |---|---|
 | **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. **Cast and crew filmography** lists everything a director or actor of the title has made (from Wikidata). |
+| **Describe a film** | Type what it's about ("a rat who can cook helps a kitchen boy in Paris") and get matching titles from 200,767 films and shows, streaming or not. |
 | **People** | Search any actor or director and see their films and series across industries (Bollywood, South Indian, Hollywood, British and more), with filters for industry, type, role and what you can stream. |
 | **Critically acclaimed** | Top titles by IMDb weighted rating, ranked within movies or shows, with filters for genre, decade and platform, plus a **hidden gems** mode (great but little-known). |
 | **Best watches for you** | Pick 1–3 titles you liked and get 10 picks matched to them, with a hint of quality. Filter by type, by the services you have, or by hidden gems. |
@@ -109,6 +111,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 
 - **Catalogue** (`mini_imdb/data/catalog.py`): the three platform files merged into one row per title, year and type, with canonical genres and accent-safe title matching.
 - **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings (title, genres, description, Wikipedia plot) at weight 0.5. It adds the similarity of `bge-small` vectors of each title's Wikipedia topic categories ("Films about time travel", weight 0.7), a release-year bonus `0.2·exp(−|Δyear|/10)`, 0.05 for the same original language, 0.2 for the same Wikidata series, and a light diversity re-rank (DPP, 0.05). Weights were chosen on tuning halves of the films and checked on the held-out halves.
+- **Describe a film** (`mini_imdb/search/describe.py`): the sentence becomes a `bge-small` vector (ONNX, no torch) and is compared with one vector per title: its story, plus 0.1 of its Wikipedia topics, minus 0.2 of its name, so that "underdogs" doesn't only find films called *Underdogs*. A small, optional nudge favours titles with long Wikipedia articles.
 - **Diversity** (`mini_imdb/recommend/diversify.py`): MMR, MSD, DPP, SSD and set-cover re-rankers, written from scratch.
 - **Acclaim** (`mini_imdb/recommend/quality.py`): IMDb weighted rating `v/(v+m)·R + m/(v+m)·C`, as a percentile within movies or within shows, since shows rate about a point higher.
 - **Autocomplete** (`mini_imdb/search/autocomplete.py`): TF-IDF character n-grams pick 500 candidates, then an edit-distance re-rank orders them.
@@ -168,6 +171,7 @@ Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (8
 <summary>👉 <b>Search, acclaim and data matching</b></summary>
 
 - **Autocomplete:** on noisy queries built from real titles, hit@1 is 0.82–0.83 and hit@5 is 0.92 (two seeds), vs 0.47 / 0.51 for prefix matching. p95 latency is 6 ms.
+- **Describe a film:** with a platform's one-line description as the query, the right title comes first among 201,750 for about 31% and in the first ten for 48%. Vague everyday descriptions do worse, as they fit many films.
 - **Acclaim:** the weighted rating ties the raw IMDb rating at matching MovieLens preferences (Spearman 0.927 vs 0.929). It stays to stop flukes like 9.8 from 10 votes.
 - **IMDb join:** 76.7% of movies and 75.3% of shows matched. Against MovieLens' own IMDb links, 99.05% agree.
 
