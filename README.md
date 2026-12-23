@@ -22,7 +22,7 @@ Typo-proof search, recommendations that say why, and review analysis for 19,622 
 - **It says why.** Every pick comes with a reason: same director, shared cast, genres or country.
 - **Typos are fine.** "incpetion" finds *Inception*. The right title is in the first five for 92% of misspelt searches.
 - **No API key, no GPU to run it.** Models are small files on your disk; a recommendation takes about 20 ms.
-- **Nothing hidden.** Ideas that failed are written up in [`research/`](research) next to the ones that shipped.
+- **Checked, not guessed.** Every part of the recommender was tested on films kept aside, and most gains against a placebo too.
 
 ## 🚀 Quick start
 
@@ -59,13 +59,11 @@ The recommender scores below need the Wikidata and Wikipedia steps. Without them
 </details>
 
 <details>
-<summary>👉 <b>Translation, evaluation and tests</b></summary>
+<summary>👉 <b>Translation and tests</b></summary>
 
 ```bash
 python -m mini_imdb.data.langid                         # fastText language model (126 MB), used by translation
 python -m scripts.translate_catalog                     # English titles (MyMemory, 5,000 free characters/day)
-python scripts/download_data.py movielens               # then: python eval/eval_recommender.py --movielens data/raw/movielens/ml-32m
-python -m eval.eval_search
 pytest -q
 ```
 
@@ -110,7 +108,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 <summary>👉 <b>Every part in detail</b></summary>
 
 - **Catalogue** (`mini_imdb/data/catalog.py`): the three platform files merged into one row per title, year and type, with canonical genres and accent-safe title matching.
-- **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings (title, genres, description, Wikipedia plot) at weight 0.5. It adds the similarity of `bge-small` vectors of each title's Wikipedia topic categories ("Films about time travel", weight 0.7), a release-year bonus `0.2·exp(−|Δyear|/10)`, 0.05 for the same original language, 0.2 for the same Wikidata series, and a light diversity re-rank (DPP, 0.05). Weights were chosen on tuning halves of the films and checked on the held-out halves; which collected Wikidata and Wikipedia fields helped, and which did not, is in `research/results_collected_data.md`.
+- **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings (title, genres, description, Wikipedia plot) at weight 0.5. It adds the similarity of `bge-small` vectors of each title's Wikipedia topic categories ("Films about time travel", weight 0.7), a release-year bonus `0.2·exp(−|Δyear|/10)`, 0.05 for the same original language, 0.2 for the same Wikidata series, and a light diversity re-rank (DPP, 0.05). Weights were chosen on tuning halves of the films and checked on the held-out halves.
 - **Diversity** (`mini_imdb/recommend/diversify.py`): MMR, MSD, DPP, SSD and set-cover re-rankers, written from scratch.
 - **Acclaim** (`mini_imdb/recommend/quality.py`): IMDb weighted rating `v/(v+m)·R + m/(v+m)·C`, as a percentile within movies or within shows, since shows rate about a point higher.
 - **Autocomplete** (`mini_imdb/search/autocomplete.py`): TF-IDF character n-grams pick 500 candidates, then an edit-distance re-rank orders them.
@@ -118,7 +116,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 - **Sentiment** (`mini_imdb/reviews/sentiment.py`): TF-IDF (1–2-grams) and logistic regression stored as a 1 MB numpy file. It predicts in under 1 ms with no torch at runtime. `scripts/train_sentiment.py` trains it on IMDb and SST-2 labels plus soft labels from two transformer teachers (RoBERTa-IMDb for whole reviews, DistilBERT-SST-2 for sentences).
 - **Reviews** (`mini_imdb/data/wikipage.py`, `mini_imdb/reviews/store.py`): for a picked title, the app fetches its Wikipedia article with no key, keeps the sentences under Reception or Critical response (skipping box office and awards), and separates aggregator scores from opinions. It also adds IMDb user reviews from the Stanford set, which covers 845 catalogue titles.
 - **Translation** (`mini_imdb/data/translate.py`): non-English titles and descriptions are translated to English with [MyMemory](https://mymemory.translated.net) through the `translate` package, and cached on disk. Rules decide what is foreign; fastText's `lid.176` model, run in NumPy by `mini_imdb/data/langid.py` with no fastText install, names the language.
-- **Open dataset** (`scripts/build_hf_dataset.py`): catalogue plus Wikidata (CC0) and Wikipedia (CC BY-SA) fields and embeddings, published as [roshanmlds/mini-imdb-streaming-titles](https://huggingface.co/datasets/roshanmlds/mini-imdb-streaming-titles) (18,172 streaming titles, plus an `expanded` table of 201,750 films and shows by the same people with Wikidata facts only; CC BY-SA 4.0, no IMDb ratings and no Disney+ list data).
+- **Open dataset**: catalogue plus Wikidata (CC0) and Wikipedia (CC BY-SA) fields and embeddings, published as [roshanmlds/mini-imdb-streaming-titles](https://huggingface.co/datasets/roshanmlds/mini-imdb-streaming-titles) (18,172 streaming titles, plus an `expanded` table of 201,750 films and shows by the same people; CC BY-SA 4.0, no IMDb ratings and no Disney+ list data).
 
 </details>
 
@@ -126,7 +124,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 
 ### Recommender
 
-Ground truth comes from MovieLens 32M users who rated both films 4 or higher (cosine over the two sets of fans, with at least 5 shared fans). The recommender never sees this data. Scores are nDCG@10 on 879 held-out films (`eval/results_recommender.md`).
+Ground truth comes from MovieLens 32M users who rated both films 4 or higher (cosine over the two sets of fans, with at least 5 shared fans). The recommender never sees this data. Scores are nDCG@10 on 879 held-out films.
 
 | System | nDCG@10 | 95% CI |
 |---|---|---|
@@ -145,14 +143,14 @@ TV shows aren't evaluated, because MovieLens has none, and part of the year bonu
 <details>
 <summary>👉 <b>Caveats and placebo checks</b></summary>
 
-much of the gain comes from the year bonus (−0.111 without it). Part of that may be MovieLens users liking films from their own era rather than real similarity. A check limited to users who rated films spanning 20+ release years still found +0.111, but it keeps 90% of users, so it's weak evidence. TV shows aren't evaluated, because MovieLens has none. The topic gain survives a placebo with another film's topics of the same count (+0.004 against +0.045), and holds for little-known films (`research/results_collected_data.md`). With topics in place the language bonus adds almost nothing (+0.001). It uses Wikidata's original language, else the first production country (66% of titles); placebos in `research/results_recommender_v2.md` (shuffled languages, a bonus for merely having one) gain +0.006 at most. The plot gain survives a placebo (another film's plot of the same length: +0.002) in `research/results_recommender_v2.md`; it also halves the share of picks with under 1,000 IMDb votes (10.6% to 5.5%), and the placebo does the same, so that comes from mixing films with and without a plot.
+much of the gain comes from the year bonus (−0.111 without it). Part of that may be MovieLens users liking films from their own era rather than real similarity. A check limited to users who rated films spanning 20+ release years still found +0.111, but it keeps 90% of users, so it's weak evidence. TV shows aren't evaluated, because MovieLens has none. The topic gain survives a placebo with another film's topics of the same count (+0.004 against +0.045), and holds for little-known films. With topics in place the language bonus adds almost nothing (+0.001). It uses Wikidata's original language, else the first production country (66% of titles); placebos (shuffled languages, a bonus for merely having one) gain +0.006 at most. The plot gain survives a placebo (another film's plot of the same length: +0.002); it also halves the share of picks with under 1,000 IMDb votes (10.6% to 5.5%), and the placebo does the same, so that comes from mixing films with and without a plot.
 
 </details>
 
 <details>
 <summary>👉 <b>Sentiment model</b>: 89.4% on full reviews, 84.8% on single sentences, 1 MB, 0.23 ms</summary>
 
-Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (872 short sentences), from `eval/results_sentiment.md`:
+Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (872 short sentences):
 
 | Model | IMDb reviews | SST-2 sentences | Speed |
 |---|---|---|---|
@@ -169,7 +167,7 @@ Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (8
 <details>
 <summary>👉 <b>Search, acclaim and data matching</b></summary>
 
-- **Autocomplete:** on noisy queries built from real titles, hit@1 is 0.82–0.83 and hit@5 is 0.92 (two seeds), vs 0.47 / 0.51 for prefix matching. p95 latency is 6 ms (`eval/eval_search.py`).
+- **Autocomplete:** on noisy queries built from real titles, hit@1 is 0.82–0.83 and hit@5 is 0.92 (two seeds), vs 0.47 / 0.51 for prefix matching. p95 latency is 6 ms.
 - **Acclaim:** the weighted rating ties the raw IMDb rating at matching MovieLens preferences (Spearman 0.927 vs 0.929). It stays to stop flukes like 9.8 from 10 votes.
 - **IMDb join:** 76.7% of movies and 75.3% of shows matched. Against MovieLens' own IMDb links, 99.05% agree.
 
@@ -198,12 +196,9 @@ mini_imdb/data/         catalogue, IMDb ratings, Wikidata, Wikipedia, translatio
 mini_imdb/recommend/    similar titles, diversity re-rankers, playlist, acclaim
 mini_imdb/reviews/      sentiment, mood, review store
 mini_imdb/search/       autocomplete
-scripts/                download, index, train, translate, dataset build
-eval/                   benchmarks and their results
-research/               cross-field experiments and results
+scripts/                download, index, train, translate
 tests/                  pytest suite
 dataset/                Netflix, Prime Video and Disney+ title lists
-notebooks/              the original 2023 notebooks
 ```
 
 ## 📜 Data and licences

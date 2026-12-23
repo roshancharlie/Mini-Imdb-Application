@@ -6,3 +6,23 @@ __pycache__/
 .env
 .claude/
 .venv/
+# not needed to run the app: kept on this computer only
+.deslop/
+/eval/
+/research/
+/notebooks/
+/scripts/article_facts.py
+/scripts/build_hf_dataset.py
+/scripts/hf_card.md
+/scripts/push_hf_dataset.py
+/scripts/measure_wikipedia.py
+/scripts/title_maturity.py
+/scripts/build_niches.py
+/scripts/embed_expanded.py
+/mini_imdb/recommend/niches.py
+/tests/test_article_facts.py
+/tests/test_embed_expanded.py
+/tests/test_niches.py
+/tests/test_hf_dataset.py
+/tests/test_title_maturity.py
+/dataset/final_movie_shows.csv
