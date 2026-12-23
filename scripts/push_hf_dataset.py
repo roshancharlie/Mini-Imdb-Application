@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parents[1] / 'data' / 'hf'
-FILES = ['README.md', 'titles.parquet', 'embeddings.parquet']
+FILES = ['README.md', 'titles.parquet', 'embeddings.parquet', 'expanded.parquet']
 
 
 def main(argv=None):

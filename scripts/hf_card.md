@@ -10,25 +10,29 @@ tags:
 - wikidata
 - wikipedia
 size_categories:
-- 10K<n<100K
+- 100K<n<1M
 configs:
 - config_name: titles
   default: true
   data_files: titles.parquet
 - config_name: embeddings
   data_files: embeddings.parquet
+- config_name: expanded
+  data_files: expanded.parquet
 ---
 
 # Mini IMDb: streaming movies and TV shows
 
 {total:,} titles ({movies:,} movies, {shows:,} TV shows) listed on
 Netflix or Prime Video, enriched from Wikidata and Wikipedia, with text embeddings.
+A larger table, `expanded`, lists {more_total:,} films and shows by the same directors and actors, from Wikidata only.
 Not affiliated with or endorsed by IMDb, the streaming platforms or the Wikimedia Foundation.
 
 ```python
 from datasets import load_dataset
 titles = load_dataset("<repo-id>", "titles")["train"]
 vectors = load_dataset("<repo-id>", "embeddings")["train"]  # same ids, same order
+more = load_dataset("<repo-id>", "expanded")["train"]  # Wikidata facts only: no description, no vector
 ```
 
 ## Sources and licences
@@ -70,6 +74,21 @@ redistribution. Nothing was scraped from IMDb. `imdb_id` comes from Wikidata (CC
 |---|---|
 {columns}
 Config `embeddings`: `id`, `embedding` (384 float32, unit length, so a dot product is cosine similarity).
+
+## Columns (config `expanded`)
+
+{more_total:,} rows ({more_movies:,} movies, {more_shows:,} TV shows); {linked:,} are also in `titles`. All values are
+Wikidata statements, labels and article titles (CC0) or derived from them.
+
+| Column | Meaning |
+|---|---|
+{more}
+Share of rows with a value: {more_cover}.
+
+How it was collected: every film and series that credits a director or cast member of a catalogue title, then works by
+frequent collaborators, then Indian works by language and country. It is a sample shaped by the catalogue, not a full list
+of films. Not deduplicated beyond the Wikidata item; a few running times are whole-series totals. Films Wikidata labels as
+pornographic are left out.
 
 ## How the data was made
 
