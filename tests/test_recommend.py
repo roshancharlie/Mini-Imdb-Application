@@ -139,3 +139,17 @@ def test_topics_reward_overlap_and_missing_ones_are_neutral(tmp_path):
     assert d.round(3).tolist() == [1.0] * 4
     V = R.vectors([0, 1, 2])  # same words and embeddings: only the topics tell c apart
     assert np.allclose(V[0], V[1]) and not np.allclose(V[0], V[2])
+
+
+def test_same_series_is_rewarded_and_named(tmp_path):
+    from scipy.sparse import csr_matrix
+    from mini_imdb.recommend.similar import Recommender, series_ids
+    cat = pd.DataFrame({'id': ['a', 'b', 'c'], 'title': list('ABC'), 'year': [2000] * 3, 'type': ['Movie'] * 3,
+                        **{c: [[], [], []] for c in ('directors', 'cast', 'genres', 'countries')}})
+    pd.DataFrame({'id': ['a', 'b'], 'wikidata_id': ['Q1', 'Q2']}).to_parquet(tmp_path / 'w.parquet')
+    pd.DataFrame({'wikidata_id': ['Q1', 'Q2'], 'series_id': ['Q9', 'Q9']}).to_parquet(tmp_path / 'x.parquet')
+    series = series_ids(cat, tmp_path / 'w.parquet', tmp_path / 'x.parquet')
+    assert series == ['Q9', 'Q9', None] and series_ids(cat, tmp_path / 'none.parquet') == [None] * 3
+    R = Recommender(cat, csr_matrix(np.ones((3, 1))), np.ones((3, 2)), year_w=0, series=series, series_w=0.2)
+    assert R.scores([0, 2]).round(3).T.tolist() == [[1.2, 1.2, 1.0], [1.0, 1.0, 1.0]]  # no series matches nothing
+    assert R.reason(0, 1).startswith('Same series') and 'series' not in R.reason(0, 2)

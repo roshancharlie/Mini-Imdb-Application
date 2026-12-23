@@ -110,7 +110,8 @@ class Bench:
     def recommender(self, cfg):
         return similar.Recommender(self.cat, self.counts(cfg), self.emb[cfg['emb_title']], cfg['emb_w'],
                                    cfg['year_w'], cfg['year_decay'], langs=self.shipped.langs, lang_w=cfg.get('lang_w', 0),
-                                   topics=self.shipped.topics, topic_w=cfg.get('topic_w', 0))
+                                   topics=self.shipped.topics, topic_w=cfg.get('topic_w', 0),
+                                   series=self.shipped.series, series_w=cfg.get('series_w', 0))
 
     def scores(self, R, q):
         """Candidate x query scores from the shipped scoring code, the query itself removed."""
@@ -173,7 +174,10 @@ def trials():
             ('same language 0.1', put(lang_w=0.1)),
             ('Wikipedia topic vectors 0.4', put(topic_w=0.4)),
             ('Wikipedia topic vectors 0.7', put(topic_w=0.7)),
-            ('Wikipedia topic vectors 1.0', put(topic_w=1.0))]
+            ('Wikipedia topic vectors 1.0', put(topic_w=1.0)),
+            ('same series 0.1', put(series_w=0.1)),
+            ('same series 0.2', put(series_w=0.2)),
+            ('same series 0.4', put(series_w=0.4))]
 
 
 def tune(bench, q):
@@ -338,8 +342,9 @@ def parts_table(bench, cfg, q):
     full = bench.run(cfg, q)
     for label, v in [('tuned config rebuilt in memory', cfg), ('no year bonus', {**cfg, 'year_w': 0}),
                      ('no topics', {**cfg, 'topic_w': 0}), ('no language bonus', {**cfg, 'lang_w': 0}),
-                     ('counts only', {**cfg, 'emb_w': 0, 'year_w': 0, 'lang_w': 0, 'topic_w': 0}),
-                     ('embeddings only', {**cfg, 'emb_w': 1, 'year_w': 0, 'lang_w': 0, 'topic_w': 0})]:
+                     ('no series link', {**cfg, 'series_w': 0}),
+                     ('counts only', {**cfg, 'emb_w': 0, 'year_w': 0, 'lang_w': 0, 'topic_w': 0, 'series_w': 0}),
+                     ('embeddings only', {**cfg, 'emb_w': 1, 'year_w': 0, 'lang_w': 0, 'topic_w': 0, 'series_w': 0})]:
         x = bench.run(v, q)
         say(f'| {label} | {x.mean():.3f} | {(x - full).mean():+.3f} {ci(x - full)} |')
     say()

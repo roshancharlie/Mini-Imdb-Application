@@ -18,7 +18,7 @@ Typo-proof search, recommendations that say why, and review analysis for 19,622 
 
 ## 👋 Why Mini IMDb?
 
-- **Better matches, measured.** Recommendations agree with real viewers' tastes almost 3 times as well as the first version of this app (nDCG@10 0.484 against 0.171, on held-out films).
+- **Better matches, measured.** Recommendations agree with real viewers' tastes almost 3 times as well as the first version of this app (nDCG@10 0.491 against 0.171, on held-out films).
 - **It says why.** Every pick comes with a reason: same director, shared cast, genres or country.
 - **Typos are fine.** "incpetion" finds *Inception*. The right title is in the first five for 92% of misspelt searches.
 - **No API key, no GPU to run it.** Models are small files on your disk; a recommendation takes about 20 ms.
@@ -49,6 +49,7 @@ python -c "from mini_imdb.data.ratings import build_ratings; build_ratings()"
 python -m scripts.fetch_reviews                         # offline reviews (Stanford IMDb set)
 python -m scripts.train_sentiment                       # sentiment model (GPU optional)
 python -m mini_imdb.data.wikidata                       # original languages, ids and awards
+python scripts/expand_titles.py && python -m scripts.title_extras  # hours: which titles share a series
 python -m scripts.scrape_wikipedia --input data/wikidata.parquet  # hours: Wikipedia plots and topics
 python scripts/build_index.py                           # again, to use the plots and topics
 ```
@@ -109,7 +110,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 <summary>👉 <b>Every part in detail</b></summary>
 
 - **Catalogue** (`mini_imdb/data/catalog.py`): the three platform files merged into one row per title, year and type, with canonical genres and accent-safe title matching.
-- **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings (title, genres, description, Wikipedia plot) at weight 0.5. It adds the similarity of `bge-small` vectors of each title's Wikipedia topic categories ("Films about time travel", weight 0.7), a release-year bonus `0.2·exp(−|Δyear|/10)`, 0.05 for the same original language, and a light diversity re-rank (DPP, 0.05). Weights were chosen on tuning halves of the films and checked on the held-out halves; which collected Wikidata and Wikipedia fields helped, and which did not, is in `research/results_collected_data.md`.
+- **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings (title, genres, description, Wikipedia plot) at weight 0.5. It adds the similarity of `bge-small` vectors of each title's Wikipedia topic categories ("Films about time travel", weight 0.7), a release-year bonus `0.2·exp(−|Δyear|/10)`, 0.05 for the same original language, 0.2 for the same Wikidata series, and a light diversity re-rank (DPP, 0.05). Weights were chosen on tuning halves of the films and checked on the held-out halves; which collected Wikidata and Wikipedia fields helped, and which did not, is in `research/results_collected_data.md`.
 - **Diversity** (`mini_imdb/recommend/diversify.py`): MMR, MSD, DPP, SSD and set-cover re-rankers, written from scratch.
 - **Acclaim** (`mini_imdb/recommend/quality.py`): IMDb weighted rating `v/(v+m)·R + m/(v+m)·C`, as a percentile within movies or within shows, since shows rate about a point higher.
 - **Autocomplete** (`mini_imdb/search/autocomplete.py`): TF-IDF character n-grams pick 500 candidates, then an edit-distance re-rank orders them.
@@ -136,7 +137,8 @@ Ground truth comes from MovieLens 32M users who rated both films 4 or higher (co
 | + tuned field weights | 0.389 | [0.375, 0.404] |
 | + same original language, +0.1 | 0.407 | +0.018 [+0.014, +0.021] over 0.389 |
 | + English Wikipedia plot in the embedding text | 0.429 | [0.415, 0.443]; +0.022 [+0.018, +0.027] over 0.407 |
-| **Shipped** (+ Wikipedia topic vectors, weights re-tuned) | **0.484** | [0.469, 0.498] |
+| + Wikipedia topic vectors, weights re-tuned | 0.484 | [0.469, 0.498] |
+| **Shipped** (+ same series, such as Avengers 1 and 2) | **0.491** | [0.477, 0.505]; the series link adds +0.012 over three splits |
 
 TV shows aren't evaluated, because MovieLens has none, and part of the year bonus may reflect viewers' own era.
 
@@ -181,7 +183,7 @@ Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (8
 |---|---|---|
 | `titles` | 18,172 | streaming titles with Wikidata facts and Wikipedia text |
 | `embeddings` | 18,172 | a BGE vector for each of them |
-| `expanded` | 201,750 | films and shows by the same people, with Wikidata facts |
+| `expanded` | 201,750 | films and shows by the same people: facts, 136,397 descriptions, 100,504 plots, series and part number, maturity |
 
 ```python
 from datasets import load_dataset
