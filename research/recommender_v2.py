@@ -352,25 +352,26 @@ def field_channels(h):
     return raw, tfidf, bm25
 
 
-def ascent(h, channels, start, tune, rounds=3):
+def ascent(h, channels, start, tune, rounds=2):
     """Coordinate ascent on the tuning half over non-negative channel weights."""
     sub_gain = h.judges['cos'][:, tune]
     cols = {k: C[:, tune] for k, C in channels.items()}
     q = h.queries[tune]
 
-    def value(w):
-        S = sum(w[k] * cols[k] for k in cols if w[k])
-        S[q, np.arange(len(q))] = -np.inf
+    def value(S):
         return ev.ndcg(ev.top_k(S), sub_gain).mean()
 
-    w, best = dict(start), value(start)
+    w = dict(start)
+    S = sum(v * cols[k] for k, v in w.items())        # kept up to date: a trial costs one add, not one per channel
+    S[q, np.arange(len(q))] = -np.inf
+    best = value(S)
     for _ in range(rounds):
         for k in w:
             for trial in (0, w[k] * 0.6, w[k] * 1.6 or 0.05):
-                new = {**w, k: trial}
+                new = S + (trial - w[k]) * cols[k]
                 score = value(new)
                 if score > best + 1e-4:
-                    w, best = new, score
+                    w[k], S, best = trial, new, score
     return w
 
 
@@ -592,7 +593,69 @@ def covered(h):
     h.flush()
 
 
-EXPERIMENTS = {'covered': covered, 'judge': judge, 'plot': plot, 'cast': cast, 'controls': controls, 'weighting': weighting,
+def combo(h):
+    """The pieces that held up, weights fitted together by coordinate ascent on the tuning half."""
+    emb, count, has = plot_channels(h)
+    raw = field_channels(h)[0]
+    lang, _ = languages(h)
+    a = np.where(pd.isna(lang[h.cand]), None, lang[h.cand])
+    extra = {'cast': cast_overlap(h, h.cat.cast.tolist()),
+             'lang': ((a[:, None] == a[h.queries][None, :]) & pd.notna(a)[:, None]).astype(np.float32),
+             'plot_tfidf': count['plot', 'tfidf']}
+    start = dict(counts=0.65, emb=0.35, year=0.2, cast=0.15, lang=0.08, plot_tfidf=0.1)
+    base = dict(counts=h.counts, emb=h.emb, year=h.year)
+    deep = dict(base, emb=emb['plot appended'])
+    fields = dict({f'f_{k}': C for k, C in raw.items()}, emb=emb['plot appended'], year=h.year, **extra)
+    field_start = dict(f_description=0.15, f_genres=0.07, f_type=0.0, f_age_rating=0.06, f_country=0.05,
+                       f_cast=0.25, f_directors=0.1, emb=0.35, year=0.2, cast=0.0, lang=0.08, plot_tfidf=0.1)
+    fitted = {}
+
+    def fit(name, channels, first):
+        def run(tune):
+            w = ascent(h, channels, {k: first[k] for k in channels}, tune)
+            fn = lambda: sum(v * channels[k] for k, v in w.items() if v)
+            fitted.setdefault(name, fn)                       # split 0
+            return ' '.join(f'{k} {v:.2g}' for k, v in w.items() if v), fn
+        return run
+
+    sets = {'A: cast channel + language': (dict(base, cast=extra['cast'], lang=extra['lang']), start),
+            'B: A + plot embedding': (dict(deep, cast=extra['cast'], lang=extra['lang']), start),
+            'C: B + plot TF-IDF': (dict(deep, **extra), start),
+            'C without cast channel': (dict(deep, lang=extra['lang'], plot_tfidf=extra['plot_tfidf']), start),
+            'C without language': (dict(deep, cast=extra['cast'], plot_tfidf=extra['plot_tfidf']), start),
+            'D: C with per-field cosines instead of one count cosine': (fields, field_start)}
+    h.table('7. Combinations', {n: fit(n, *v) for n, v in sets.items()})
+
+    # As the app would show it (DPP 0.05 over the 50 best), and inside films with both plot and language.
+    def dpp(S):
+        S = S.copy()
+        S[h.queries, np.arange(h.m)] = -np.inf
+        pools = np.argsort(-S, axis=0, kind='stable')[:similar.POOL]
+        return np.array([p[h.rec.rerank(h.cand[p], S[p, j], ev.K, similar.DIVERSITY)]
+                         for j, p in enumerate(pools.T)]).T
+
+    held = h.halves[0][1::2]
+    mask = has & pd.notna(a)
+    q = held[mask[h.queries[held]]]
+    h.say('Split 0, held-out queries: with the shipped DPP re-rank, and inside films that have plot and language.')
+    h.say()
+    h.say('| system | DPP nDCG@10 | delta, 95% CI | genres | long tail | inside plot+language: nDCG | delta, 95% CI |')
+    h.say('|---|---|---|---|---|---|---|')
+    top0, in0 = dpp(h.shipped()), h.measure(h.shipped(), mask)
+    x0 = ev.ndcg(top0, h.judges['cos'])
+    for name, fn in [('shipped', h.shipped)] + list(fitted.items()):
+        S = fn()
+        top, inside = dpp(S), h.measure(S, mask)
+        x = ev.ndcg(top, h.judges['cos'])
+        _, kinds, tail = h.beyond(top[:, held])
+        h.say(f'| {name} | {x[held].mean():.3f} | {(x - x0)[held].mean():+.3f} {ci((x - x0)[held])} | {kinds:.2f} | '
+              f'{tail:.1%} | {inside["cos"][q].mean():.3f} | {(inside["cos"] - in0["cos"])[q].mean():+.3f} '
+              f'{ci((inside["cos"] - in0["cos"])[q])} |')
+    h.say()
+    h.flush()
+
+
+EXPERIMENTS = {'combo': combo, 'covered': covered, 'judge': judge, 'plot': plot, 'cast': cast, 'controls': controls, 'weighting': weighting,
                'language': language,
                'hubness': hubness}
 

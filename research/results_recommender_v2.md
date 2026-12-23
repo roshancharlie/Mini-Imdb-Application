@@ -81,5 +81,108 @@ Per language (all queries; the bonus uses the split-0 weight):
 | same Wikidata language w 0.1 | 5251 | 1733 | 0.397 | 0.412 | +0.015 [+0.013, +0.017] | +0.014 |
 
 
-> PARTIAL (saved on low battery): plot controls (section 2), weighting (section 4) may be incomplete or missing; hubness (6), the combination and the written conclusions are not done. Coordinator context: the plot gain itself is in research/results_niches.md on feature/niches. Resume: bash <cache>/run.sh plot  and  bash <cache>/run.sh weighting hubness (cache: /c/Users/Rosha/AppData/Local/Temp/claude/s/145682944625/scratchpad/recv2; embeddings already saved there are reused).
+> "Shipped" here is the index before plots and the language bonus (`--data` must hold that older index). Section 4 appears twice: a first run and its rerun.
+
+## 4. Weighting: per-field normalisation, TF-IDF, BM25
+
+| idea | nDCG@10 test (mean of 3 splits) | delta vs shipped per split | 95% CI, split 0 | PMI judge: nDCG, delta | coverage | genres | long tail | picked (split 0) |
+|---|---|---|---|---|---|---|---|---|
+| shipped | 0.388 | +0.000 +0.000 +0.000 | [+0.000, +0.000] | 0.349, +0.000 | 66.5% | 7.32 | 10.6% | - |
+| per-field cosines, raw counts, tuned weights | 0.412 | +0.023 +0.024 +0.025 | [+0.017, +0.030] | 0.372, +0.022 | 65.6% | 6.27 | 9.3% | description 0.15 genres 0.072 age_rating 0.06 country 0.05 cast 0.26 directors 0.096 emb 0.35 year 0.2 |
+| per-field cosines, sublinear TF-IDF, tuned weights | 0.411 | +0.023 +0.020 +0.025 | [+0.017, +0.029] | 0.369, +0.020 | 65.8% | 6.11 | 9.2% | description 0.14 genres 0.072 age_rating 0.06 country 0.05 cast 0.26 directors 0.16 emb 0.35 year 0.2 |
+| same, description by BM25 | 0.411 | +0.023 +0.022 +0.024 | [+0.017, +0.029] | 0.371, +0.021 | 65.8% | 6.06 | 9.4% | genres 0.072 age_rating 0.06 country 0.05 cast 0.26 directors 0.16 emb 0.56 year 0.2 |
+| description TF-IDF added to the shipped score | 0.387 | -0.001 -0.001 -0.001 | [-0.002, -0.000] | 0.348, -0.001 | 66.6% | 7.34 | 10.6% | w 0.02 |
+| description BM25 added to the shipped score | 0.387 | -0.001 -0.001 -0.002 | [-0.002, -0.000] | 0.348, -0.001 | 66.8% | 7.34 | 10.6% | w 0.02 |
+
+## 2. Wikipedia plots: the missing controls
+
+4700 of 6431 judged films have an English plot; films without keep the shipped vector. The placebo gives each film another film's plot of about the same length.
+
+| idea | nDCG@10 test (mean of 3 splits) | delta vs shipped per split | 95% CI, split 0 | PMI judge: nDCG, delta | coverage | genres | long tail | picked (split 0) |
+|---|---|---|---|---|---|---|---|---|
+| shipped | 0.388 | +0.000 +0.000 +0.000 | [+0.000, +0.000] | 0.349, +0.000 | 66.5% | 7.32 | 10.6% | - |
+| embedding: plot appended | 0.423 | +0.034 +0.036 +0.036 | [+0.029, +0.039] | 0.381, +0.032 | 59.1% | 7.29 | 5.5% | - |
+| embedding: shuffled plot appended (placebo) | 0.392 | +0.002 +0.003 +0.007 | [-0.004, +0.008] | 0.360, +0.010 | 58.0% | 7.85 | 5.4% | - |
+| embedding: plot cut to description length, replacing it | 0.388 | -0.000 -0.000 -0.000 | [-0.005, +0.005] | 0.351, +0.001 | 66.3% | 7.45 | 10.3% | - |
+| embedding: plot appended, blend retuned | 0.429 | +0.042 +0.039 +0.041 | [+0.037, +0.049] | 0.382, +0.033 | 57.1% | 6.82 | 4.5% | emb 0.5 year 0.1 |
+| count channel: plot (tfidf) | 0.408 | +0.020 +0.019 +0.019 | [+0.017, +0.023] | 0.366, +0.016 | 65.3% | 7.23 | 8.5% | w 0.5 |
+| count channel: plot (raw counts) | 0.392 | +0.003 +0.004 +0.003 | [+0.001, +0.004] | 0.351, +0.002 | 66.2% | 7.29 | 10.2% | w 0.1 |
+| count channel: shuffled plot (tfidf) | 0.393 | +0.005 +0.005 +0.005 | [+0.002, +0.007] | 0.354, +0.005 | 65.5% | 7.43 | 9.3% | w 0.5 |
+| count channel: shuffled plot (raw counts) | 0.387 | -0.001 -0.000 -0.001 | [-0.002, +0.000] | 0.349, -0.000 | 66.4% | 7.34 | 10.4% | w 0.1 |
+| embedding plot + tfidf plot channel | 0.432 | +0.045 +0.042 +0.044 | [+0.039, +0.051] | 0.387, +0.038 | 58.3% | 7.18 | 4.8% | w 0.5 |
+
+Only films with a plot as queries, candidates and ideal (fixed or split-0 settings, all queries):
+
+| variant | nDCG@10 | minus shipped, 95% CI | PMI judge delta |
+|---|---|---|---|
+| shipped | 0.406 | +0.000 [+0.000, +0.000] | +0.000 |
+| embedding: plot appended | 0.432 | +0.026 [+0.023, +0.030] | +0.023 |
+| embedding: shuffled plot appended (placebo) | 0.398 | -0.008 [-0.012, -0.004] | -0.000 |
+| embedding: plot cut to description length, replacing it | 0.405 | -0.001 [-0.004, +0.003] | +0.002 |
+| count channel: plot (tfidf) | 0.423 | +0.017 [+0.015, +0.020] | +0.014 |
+| embedding plot + tfidf plot channel | 0.441 | +0.035 [+0.031, +0.039] | +0.030 |
+
+Gain by popularity of the query film (IMDb-vote terciles, all films ranked, all queries):
+
+| variant | least popular third | middle | most popular | long tail: least / middle / most |
+|---|---|---|---|---|
+| shipped | 0.321 (nDCG) | 0.368 (nDCG) | 0.477 (nDCG) | 15.9% / 9.7% / 6.1% |
+| embedding: plot appended | +0.033 [+0.026, +0.039] | +0.047 [+0.041, +0.053] | +0.031 [+0.025, +0.036] | 10.0% / 4.2% / 2.2% |
+| embedding: shuffled plot appended (placebo) | +0.004 [-0.004, +0.011] | +0.006 [-0.002, +0.013] | +0.003 [-0.003, +0.009] | 9.9% / 4.1% / 2.3% |
+| embedding: plot cut to description length, replacing it | -0.007 [-0.013, -0.001] | +0.003 [-0.004, +0.009] | -0.001 [-0.007, +0.005] | 15.7% / 9.2% / 5.9% |
+| count channel: plot (tfidf) | +0.022 [+0.017, +0.027] | +0.022 [+0.017, +0.026] | +0.018 [+0.014, +0.022] | 13.4% / 7.4% / 4.5% |
+| embedding plot + tfidf plot channel | +0.043 [+0.036, +0.051] | +0.059 [+0.052, +0.066] | +0.037 [+0.031, +0.044] | 9.1% / 3.4% / 1.9% |
+
+## 4. Weighting: per-field normalisation, TF-IDF, BM25
+
+| idea | nDCG@10 test (mean of 3 splits) | delta vs shipped per split | 95% CI, split 0 | PMI judge: nDCG, delta | coverage | genres | long tail | picked (split 0) |
+|---|---|---|---|---|---|---|---|---|
+| shipped | 0.388 | +0.000 +0.000 +0.000 | [+0.000, +0.000] | 0.349, +0.000 | 66.5% | 7.32 | 10.6% | - |
+| per-field cosines, raw counts, tuned weights | 0.412 | +0.024 +0.024 +0.024 | [+0.017, +0.030] | 0.372, +0.022 | 65.0% | 6.38 | 8.8% | description 0.15 genres 0.072 age_rating 0.1 country 0.05 cast 0.26 directors 0.16 emb 0.35 year 0.2 |
+| per-field cosines, sublinear TF-IDF, tuned weights | 0.411 | +0.023 +0.021 +0.025 | [+0.017, +0.029] | 0.370, +0.020 | 65.6% | 6.08 | 9.1% | description 0.09 genres 0.072 age_rating 0.06 country 0.05 cast 0.26 directors 0.16 emb 0.35 year 0.2 |
+| same, description by BM25 | 0.411 | +0.023 +0.022 +0.024 | [+0.017, +0.029] | 0.371, +0.021 | 65.8% | 6.06 | 9.4% | genres 0.072 age_rating 0.06 country 0.05 cast 0.26 directors 0.16 emb 0.56 year 0.2 |
+| description TF-IDF added to the shipped score | 0.387 | -0.001 -0.001 -0.001 | [-0.002, -0.000] | 0.348, -0.001 | 66.6% | 7.34 | 10.6% | w 0.02 |
+| description BM25 added to the shipped score | 0.387 | -0.001 -0.001 -0.002 | [-0.002, -0.000] | 0.348, -0.001 | 66.8% | 7.34 | 10.6% | w 0.02 |
+
+## 6. Hubness
+
+| idea | nDCG@10 test (mean of 3 splits) | delta vs shipped per split | 95% CI, split 0 | PMI judge: nDCG, delta | coverage | genres | long tail | picked (split 0) |
+|---|---|---|---|---|---|---|---|---|
+| shipped | 0.388 | +0.000 +0.000 +0.000 | [+0.000, +0.000] | 0.349, +0.000 | 66.5% | 7.32 | 10.6% | - |
+| CSLS | 0.389 | +0.000 +0.002 +0.000 | [-0.002, +0.003] | 0.350, +0.001 | 67.5% | 7.09 | 10.3% | beta 0.1 year 0.15 |
+| mutual proximity (Gaussian) | 0.341 | -0.050 -0.045 -0.046 | [-0.060, -0.040] | 0.328, -0.021 | 70.6% | 6.97 | 10.6% | year 0.1 |
+
+k-occurrence over all 19679 titles (times each title appears in another title's top 10; no variant dedupe or DPP):
+
+| scoring | skewness | max | top 1% of titles take | never recommended |
+|---|---|---|---|---|
+| shipped | 39.77 | 2153 | 17.7% | 6.2% |
+| CSLS | 24.01 | 977 | 10.9% | 3.5% |
+| mutual proximity | 1.52 | 79 | 3.8% | 1.3% |
+
+Biggest hubs now: Act 2 - Series 1 (2021) x2153; Act 2 - Series 3 (2021) x1924; ACT 2 - Series 8 (2021) x1862; Clip: ACT 2 - Series 5 (2021) x1790; ACT 2 - Series 7 (2021) x1759; Act 5 - Series 2 (2021) x1650; ACT 2 - Series 9 (2021) x1517; ACT 2 - Series 10 (2021) x1490.
+
+## 7. Combinations
+
+| idea | nDCG@10 test (mean of 3 splits) | delta vs shipped per split | 95% CI, split 0 | PMI judge: nDCG, delta | coverage | genres | long tail | picked (split 0) |
+|---|---|---|---|---|---|---|---|---|
+| shipped | 0.388 | +0.000 +0.000 +0.000 | [+0.000, +0.000] | 0.349, +0.000 | 66.5% | 7.32 | 10.6% | - |
+| A: cast channel + language | 0.418 | +0.030 +0.029 +0.030 | [+0.025, +0.035] | 0.374, +0.025 | 59.9% | 7.45 | 6.7% | counts 0.65 emb 0.35 year 0.2 cast 0.24 lang 0.08 |
+| B: A + plot embedding | 0.442 | +0.052 +0.054 +0.055 | [+0.045, +0.059] | 0.395, +0.045 | 53.5% | 6.97 | 3.6% | counts 0.65 emb 0.9 year 0.2 cast 0.15 lang 0.08 |
+| C: B + plot TF-IDF | 0.447 | +0.060 +0.056 +0.061 | [+0.054, +0.067] | 0.398, +0.049 | 54.4% | 7.15 | 3.8% | counts 0.65 emb 0.56 year 0.2 cast 0.15 lang 0.08 plot_tfidf 0.26 |
+| C without cast channel | 0.443 | +0.055 +0.055 +0.056 | [+0.050, +0.062] | 0.397, +0.047 | 54.6% | 7.06 | 3.9% | counts 0.65 emb 0.56 year 0.2 lang 0.048 plot_tfidf 0.26 |
+| C without language | 0.439 | +0.053 +0.049 +0.051 | [+0.047, +0.060] | 0.392, +0.043 | 57.8% | 7.13 | 4.6% | counts 0.65 emb 0.56 year 0.2 cast 0.15 plot_tfidf 0.26 |
+| D: C with per-field cosines instead of one count cosine | 0.451 | +0.061 +0.063 +0.065 | [+0.053, +0.068] | 0.402, +0.053 | 54.7% | 6.38 | 4.0% | f_description 0.15 f_genres 0.07 f_age_rating 0.058 f_country 0.03 f_cast 0.25 f_directors 0.1 emb 0.56 year 0.2 cast 0.08 lang 0.08 plot_tfidf 0.26 |
+
+Split 0, held-out queries: with the shipped DPP re-rank, and inside films that have plot and language.
+
+| system | DPP nDCG@10 | delta, 95% CI | genres | long tail | inside plot+language: nDCG | delta, 95% CI |
+|---|---|---|---|---|---|---|
+| shipped | 0.387 | +0.000 [+0.000, +0.000] | 7.52 | 10.7% | 0.408 | +0.000 [+0.000, +0.000] |
+| A: cast channel + language | 0.416 | +0.030 [+0.025, +0.034] | 7.61 | 6.8% | 0.429 | +0.021 [+0.016, +0.025] |
+| B: A + plot embedding | 0.440 | +0.053 [+0.046, +0.060] | 7.15 | 3.8% | 0.446 | +0.038 [+0.031, +0.045] |
+| C: B + plot TF-IDF | 0.447 | +0.060 [+0.054, +0.067] | 7.33 | 3.9% | 0.454 | +0.046 [+0.040, +0.053] |
+| C without cast channel | 0.442 | +0.056 [+0.049, +0.062] | 7.24 | 4.0% | 0.451 | +0.043 [+0.037, +0.049] |
+| C without language | 0.440 | +0.054 [+0.048, +0.059] | 7.32 | 4.6% | 0.450 | +0.042 [+0.036, +0.048] |
+| D: C with per-field cosines instead of one count cosine | 0.447 | +0.061 [+0.053, +0.069] | 6.52 | 4.2% | 0.454 | +0.046 [+0.038, +0.054] |
 
