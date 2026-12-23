@@ -101,15 +101,11 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 ## 🧠 How it works
 
 ```mermaid
-flowchart LR
-    T[Title you pick] --> W[Words<br>genres, cast, directors, story]
-    T --> E[Story meaning<br>BGE vectors of description + plot]
-    T --> P[Topics<br>BGE vectors of Wikipedia categories]
-    T --> Y[Release year and language]
+flowchart TD
+    T[Title you pick] --> W[Words] & E[Story vectors] & P[Topic vectors] & Y[Year and language]
     W & E & P & Y --> S[Similarity score]
-    S --> Q[Blend in acclaim]
-    Q --> D[Variety re-rank]
-    D --> R[10 picks, each with a reason]
+    S --> Q[Blend in acclaim, re-rank for variety]
+    Q --> R[10 picks, each with a reason]
 ```
 
 <details>
