@@ -77,6 +77,25 @@ def test_push_script_import_has_no_side_effects(monkeypatch):
     import scripts.push_hf_dataset  # noqa: F401
 
 
+def test_push_fills_in_the_repo_id_in_one_commit(monkeypatch, tmp_path):
+    import huggingface_hub
+    from scripts import push_hf_dataset as push
+    for name in push.FILES:
+        (tmp_path / name).write_text('load_dataset("<repo-id>")', encoding='utf-8')
+    commits = []
+
+    class Hub:
+        def create_repo(self, *a, **k): pass
+        def create_commit(self, **k): commits.append(k)
+
+    monkeypatch.setattr(push, 'FOLDER', tmp_path)
+    monkeypatch.setattr(huggingface_hub, 'HfApi', Hub)
+    push.main(['--repo-id', 'me/films'])
+    files = {op.path_in_repo: op.path_or_fileobj for op in commits[0]['operations']}
+    assert len(commits) == 1 and list(files) == push.FILES
+    assert files['README.md'] == b'load_dataset("me/films")'
+
+
 @built
 def test_schema_and_ids():
     df = pd.read_parquet(HF / 'titles.parquet')

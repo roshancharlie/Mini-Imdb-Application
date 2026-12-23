@@ -18,13 +18,16 @@ def main(argv=None):
     if missing:
         parser.error(f'run scripts/build_hf_dataset.py first; missing {missing}')
 
-    from huggingface_hub import HfApi
+    from huggingface_hub import CommitOperationAdd, HfApi
     api = HfApi()
     api.create_repo(args.repo_id, repo_type='dataset', private=args.private, exist_ok=True)
     # exist_ok keeps an existing repo's visibility, so --private would silently not apply to a public one
     if args.private and not api.repo_info(args.repo_id, repo_type='dataset').private:
         parser.error(f'{args.repo_id} already exists and is public; nothing uploaded')
-    api.upload_folder(repo_id=args.repo_id, repo_type='dataset', folder_path=FOLDER, allow_patterns=FILES)
+    card = (FOLDER / 'README.md').read_text(encoding='utf-8').replace('<repo-id>', args.repo_id)
+    files = {'README.md': card.encode(), **{f: str(FOLDER / f) for f in FILES[1:]}}
+    api.create_commit(repo_id=args.repo_id, repo_type='dataset', commit_message='Update dataset',
+                      operations=[CommitOperationAdd(name, source) for name, source in files.items()])
     print(f'https://huggingface.co/datasets/{args.repo_id}')
 
 
