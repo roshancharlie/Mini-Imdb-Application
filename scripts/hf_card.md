@@ -25,14 +25,15 @@ configs:
 
 {total:,} titles ({movies:,} movies, {shows:,} TV shows) listed on
 Netflix or Prime Video, enriched from Wikidata and Wikipedia, with text embeddings.
-A larger table, `expanded`, lists {more_total:,} films and shows by the same directors and actors, from Wikidata only.
+A larger table, `expanded`, lists {more_total:,} films and shows by the same directors and actors, with Wikidata
+facts and, where English Wikipedia has an article, its lead and plot.
 Not affiliated with or endorsed by IMDb, the streaming platforms or the Wikimedia Foundation.
 
 ```python
 from datasets import load_dataset
 titles = load_dataset("<repo-id>", "titles")["train"]
 vectors = load_dataset("<repo-id>", "embeddings")["train"]  # same ids, same order
-more = load_dataset("<repo-id>", "expanded")["train"]  # Wikidata facts only: no description, no vector
+more = load_dataset("<repo-id>", "expanded")["train"]  # facts and Wikipedia text, no vectors
 ```
 
 ## Sources and licences
@@ -77,13 +78,18 @@ Config `embeddings`: `id`, `embedding` (384 float32, unit length, so a dot produ
 
 ## Columns (config `expanded`)
 
-{more_total:,} rows ({more_movies:,} movies, {more_shows:,} TV shows); {linked:,} are also in `titles`. All values are
-Wikidata statements, labels and article titles (CC0) or derived from them.
+{more_total:,} rows ({more_movies:,} movies, {more_shows:,} TV shows); {linked:,} are also in `titles`. `summary` and
+`plot_text` are Wikipedia text (CC BY-SA 4.0); everything else is Wikidata statements, labels and article titles (CC0) or
+derived from them, except the values named in `filled_from_wikipedia` ({filled:,} rows): Wikidata had none, so they were
+read from the article's infobox, categories or IMDb link. Wikidata values were never replaced.
 
 | Column | Meaning |
 |---|---|
 {more}
 Share of rows with a value: {more_cover}.
+
+Predicted maturity is a rough guide, not an official rating and not a child-safety filter. On films outside its training
+list, checked against their US rating, it was right about 78% of the time.
 
 How it was collected: every film and series that credits a director or cast member of a catalogue title, then works by
 frequent collaborators, then Indian works by language and country. It is a sample shaped by the catalogue, not a full list

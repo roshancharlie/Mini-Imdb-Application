@@ -23,6 +23,7 @@ STRATEGY = 'dpp'  # how diversity re-ranks them; this and DIVERSITY were picked 
 DIVERSITY = 0.05
 LANG_W = 0.05     # same original language
 TOPIC_W = 0.7     # Wikipedia topics: +0.045 held-out nDCG@10 over 3 splits, placebo +0.004 (results_collected_data.md)
+SERIES_W = 0.2    # same Wikidata series (Avengers 1 and 2): +0.012 held-out nDCG@10 over 3 splits
 # first production country -> language, where Wikidata has no original language
 BY_COUNTRY = {'India': 'Hindi', 'United States': 'English', 'United Kingdom': 'English', 'Canada': 'English',
               'Australia': 'English', 'South Korea': 'Korean', 'Japan': 'Japanese', 'France': 'French',
@@ -34,13 +35,15 @@ _VARIANT = re.compile(r'[\(\[][^\)\]]*(4k|uhd|tamil|telugu|hindi|malayalam|kanna
 class Recommender:
     def __init__(self, cat, counts: csr_matrix, emb: np.ndarray, emb_w=EMB_W, year_w=YEAR_W,
                  year_decay=YEAR_DECAY, langs=None, lang_w=LANG_W,
-                 topics: np.ndarray | None = None, topic_w=TOPIC_W):
+                 topics: np.ndarray | None = None, topic_w=TOPIC_W, series=None, series_w=SERIES_W):
         self.cat = cat
         self.langs = np.array([None] * len(cat) if langs is None else langs, dtype=object)
         self.lang_code = pd.factorize(self.langs)[0]  # -1 = unknown; far faster to compare than the names
         self.lang_w = lang_w
         self.topics = None if topics is None else normalize(topics.astype(np.float32))  # zeros where a title has none
         self.topic_w = topic_w
+        self.series = [None] * len(cat) if series is None else series
+        self.series_code, self.series_w = pd.factorize(np.array(self.series, dtype=object))[0], series_w  # -1 = none
         self.counts = normalize(counts.astype(np.float32))
         self.emb = normalize(emb.astype(np.float32))
         self.emb_w, self.year_w, self.year_decay = emb_w, year_w, year_decay
@@ -57,7 +60,7 @@ class Recommender:
         if json.loads((d / 'ids.json').read_text()) != cat.id.tolist():
             raise RuntimeError('data/index is out of date: run python scripts/build_index.py')
         return cls(cat, load_npz(d / 'counts.npz'), np.load(d / 'bge.npy'), langs=original_languages(cat),
-                   topics=np.load(d / 'topics.npy') if (d / 'topics.npy').exists() else None)
+                   topics=np.load(d / 'topics.npy') if (d / 'topics.npy').exists() else None, series=series_ids(cat))
 
     def content(self, rows, cols=slice(None)) -> np.ndarray:
         """Content similarity, shape (len(cols), len(rows))."""
@@ -72,7 +75,11 @@ class Recommender:
         code = self.lang_code
         same = (code[:, None] == code[rows][None, :]) & (code >= 0)[:, None]
         return self.content(rows) + bonus * np.exp(-gap / self.year_decay) + self.lang_w * same \
-            + self.topic_scores(rows)
+            + self.topic_scores(rows) + self.series_w * self._same_series(rows)
+
+    def _same_series(self, rows) -> np.ndarray:
+        code = self.series_code
+        return (code[:, None] == code[rows][None, :]) & (code >= 0)[:, None]
 
     def topic_scores(self, rows) -> np.ndarray | float:
         """Weighted topic cosine minus the query's mean, so a title without topics (0) is neither helped nor hurt.
@@ -150,7 +157,7 @@ class Recommender:
             x, y = self._lists[col][a], self._lists[col][b]
             return [v for v in y if v in x and not v.isdigit()]
 
-        parts = []
+        parts = ['Same series'] if self.series_code[a] == self.series_code[b] >= 0 else []
         if d := shared('directors'):
             parts.append(f'Same director: {d[0]}')
         if c := shared('cast'):
@@ -188,3 +195,13 @@ def original_languages(cat, mapping=ROOT / 'data' / 'wikidata.parquet') -> list:
     found = [first.get(i) for i in cat.id]
     return [f if isinstance(f, str) else BY_COUNTRY.get(c[0] if len(c) else None)  # pandas may hold NaN, not None
             for f, c in zip(found, cat.countries)]
+
+
+def series_ids(cat, mapping=ROOT / 'data' / 'wikidata.parquet', extras=ROOT / 'data' / 'title_extras.parquet') -> list:
+    """Each row's Wikidata series (scripts/title_extras.py), else None; all None without the files."""
+    try:
+        item = pd.read_parquet(mapping, columns=['id', 'wikidata_id']).drop_duplicates('id').set_index('id').wikidata_id
+        series = pd.read_parquet(extras, columns=['wikidata_id', 'series_id']).set_index('wikidata_id').series_id
+    except (OSError, ValueError):
+        return [None] * len(cat)
+    return [s if isinstance(s, str) else None for s in cat.id.map(item).map(series)]

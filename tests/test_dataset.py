@@ -77,12 +77,26 @@ def test_expanded_rows_link_only_public_titles_and_drop_porn():
     raw = pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3', 'Q4'], 'title': list('ABCD'), 'original_title': None, 'year': 2000,
                         'type': 'Movie', 'genres': [['drama film'], ['gay pornographic film'], ['poverty porn'], []],
                         'countries': [[]] * 4, 'languages': [[]] * 4, 'industry': ['Hollywood', '', '', ''],
-                        'directors': [[]] * 4, 'cast': [[]] * 4, 'duration_min': 90.0, 'imdb_id': None, 'enwiki_title': None,
+                        'directors': [[]] * 4, 'cast': [[]] * 4, 'duration_min': 90.0, 'imdb_id': None, 'enwiki_title': ['A', None, 'C', None],
                         'native_wiki': [None, None, {'lang': 'fr', 'title': 'C (film)'}, None],
                         'catalogue_id': ['a', None, 'disney-c', None], 'platforms': [['Netflix'], [], ['Disney+'], []]})
-    got = expanded_rows(raw, pd.DataFrame({'id': ['a', 'x'], 'wikidata_id': ['Q1', None]}))
+    pages = pd.DataFrame({'wikidata_id': ['Q1', 'Q1', 'Q3'], 'lang': ['fr', 'en', 'en'], 'title': ['A', 'A', 'Its director'],
+                          'summary': ['De A.', 'About A.', 'A biography.'],
+                          'plot_text': None, 'url': 'https://en.wikipedia.org/wiki/A', 'revid': '7'})
+    facts = pd.DataFrame({'wikidata_id': ['Q4'], 'year': [1990], 'duration_min': [80.0], 'genres': [['drama film']], 'countries': [[]],
+                          'languages': [[]], 'directors': [['Ann Roy']], 'cast': [[]], 'imdb_id': [None]})
+    got = expanded_rows(raw, pd.DataFrame({'id': ['a', 'x'], 'wikidata_id': ['Q1', None]}), pages, facts,
+                        pd.DataFrame({'wikidata_id': ['Q1'], 'type_id': [2], 'type_name': ['short film'], 'series_id': ['Q9'],
+                                      'series_name': ['S'], 'part_number': [1], 'mpa_rating': [None]}),
+                        pd.DataFrame({'wikidata_id': ['Q4'], 'maturity': ['teen'], 'maturity_source': ['predicted'],
+                                      'maturity_confidence': [0.6]}))
+    assert got.type_name[0] == 'short film' and got.maturity[2] == 'teen'
+    assert got.title_id.tolist() == [0, 1, 2]
+    assert got.filled_from_wikipedia.tolist() == [[], [], ['genres', 'directors']]  # year and runtime were known
+    assert got.summary[0] == 'About A.' and got.summary[1:].isna().all()  # C redirects to its director
+    assert got.wikipedia_revid[0] == 7
     assert got.wikidata_id.tolist() == ['Q1', 'Q3', 'Q4']
-    assert got.title_id.isna().tolist() == [False, True, True]  # the Disney+ link is not published
+    assert got.streaming_id.isna().tolist() == [False, True, True]  # the Disney+ link is not published
     assert got.native_wiki_title[1] == 'C (film)' and pd.isna(got.industry[1])
     assert list(got) == ', '.join(EXPANDED_COLUMNS).split(', ')
 
