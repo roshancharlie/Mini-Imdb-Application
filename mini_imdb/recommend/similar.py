@@ -19,7 +19,7 @@ EMB_W = 0.5       # share of the embedding cosine; the rest is the word-count co
 YEAR_W = 0.2      # bonus of YEAR_W * exp(-|year gap| / YEAR_DECAY)
 YEAR_DECAY = 10.0
 POOL = 50         # candidates that diversity and quality re-rank
-STRATEGY = 'dpp'  # how diversity re-ranks them; this and DIVERSITY were picked by the eval's tuning half
+STRATEGY = 'dpp'  # how diversity re-ranks them; with DIVERSITY, within 0.001 nDCG of the eval's latest pick (mmr 0.1)
 DIVERSITY = 0.05
 LANG_W = 0.05     # same original language
 TOPIC_W = 0.7     # Wikipedia topics: +0.045 held-out nDCG@10 over 3 splits, placebo +0.004 (results_collected_data.md)
@@ -117,10 +117,13 @@ class Recommender:
         return [(self.ids[pool[i]], float(score[i]), self.reason(q, pool[i])) for i in order]
 
     def vectors(self, rows) -> np.ndarray:
-        """One vector per row whose cosine equals content(); words none of the rows use are left out."""
+        """One vector per row for telling titles apart: content() plus topics; words none of the rows use are left out."""
         counts = self.counts[rows]
         counts = counts[:, np.unique(counts.indices)].toarray()
-        return np.hstack([np.sqrt(1 - self.emb_w) * counts, np.sqrt(self.emb_w) * self.emb[rows]])
+        parts = [np.sqrt(1 - self.emb_w) * counts, np.sqrt(self.emb_w) * self.emb[rows]]
+        if self.topics is not None:
+            parts.append(np.sqrt(self.topic_w) * self.topics[rows])
+        return np.hstack(parts)
 
     def rerank(self, pool, score, k, diversity, strategy=STRATEGY) -> np.ndarray:
         """Positions in `pool` to show, in order (see diversify.py)."""

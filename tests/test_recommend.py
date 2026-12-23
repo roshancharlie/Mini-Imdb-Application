@@ -137,3 +137,5 @@ def test_topics_reward_overlap_and_missing_ones_are_neutral(tmp_path):
     a, d = R.scores([0, 3]).T
     assert a.round(3).tolist() == [1.1, 1.1, 0.8, 1.0]  # around the mean of the known ones; d has no topics: 0
     assert d.round(3).tolist() == [1.0] * 4
+    V = R.vectors([0, 1, 2])  # same words and embeddings: only the topics tell c apart
+    assert np.allclose(V[0], V[1]) and not np.allclose(V[0], V[2])

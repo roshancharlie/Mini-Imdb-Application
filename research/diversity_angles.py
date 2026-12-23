@@ -74,7 +74,8 @@ def reranker(strategy, vectors):
 
 
 def shipped_vectors(P, p):
-    return P.h.rec.vectors(P.h.cand[p])
+    """What the app compared before this experiment: vectors() without its last block, the topics."""
+    return P.h.rec.vectors(P.h.cand[p])[:, :-P.topics.shape[1]]
 
 
 def with_topics(name):
