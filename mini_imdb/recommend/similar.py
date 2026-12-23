@@ -37,6 +37,7 @@ class Recommender:
                  topics: np.ndarray | None = None, topic_w=TOPIC_W):
         self.cat = cat
         self.langs = np.array([None] * len(cat) if langs is None else langs, dtype=object)
+        self.lang_code = pd.factorize(self.langs)[0]  # -1 = unknown; far faster to compare than the names
         self.lang_w = lang_w
         self.topics = None if topics is None else normalize(topics.astype(np.float32))  # zeros where a title has none
         self.topic_w = topic_w
@@ -68,8 +69,8 @@ class Recommender:
         gap = np.abs(self.years[:, None] - self.years[rows][None, :])
         # Not for shows: their catalogue year is often the latest season's, and the bonus was only tuned on films.
         bonus = self.year_w * (self.cat.type.to_numpy()[rows] == 'Movie')
-        known = pd.notna(self.langs)
-        same = (self.langs[:, None] == self.langs[rows][None, :]) & known[:, None]
+        code = self.lang_code
+        same = (code[:, None] == code[rows][None, :]) & (code >= 0)[:, None]
         return self.content(rows) + bonus * np.exp(-gap / self.year_decay) + self.lang_w * same \
             + self.topic_scores(rows)
 
