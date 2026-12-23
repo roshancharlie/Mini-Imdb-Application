@@ -129,9 +129,10 @@ def test_topics_reward_overlap_and_missing_ones_are_neutral(tmp_path):
         [time_travel, '2010 films'], [time_travel, 'Films that won an Academy Award'], [sea, sea]]}
     ).to_parquet(tmp_path / 'p.parquet')
     assert build_index.topics([time_travel, '2010 films', 'Hindi-language films']) == [time_travel]
-    X = csr_matrix(np.array([[1, 0], [1, 0], [0, 1], [0, 0]], np.float32))  # min_df=2 would drop the sea topic
-    assert (build_index.topic_matrix(cat, tmp_path / 'p.parquet')[:2].toarray() > 0).all()
-    assert build_index.topic_matrix(cat, tmp_path / 'missing.parquet').nnz == 0
+    assert build_index.topic_texts(cat, tmp_path / 'p.parquet') == [time_travel, time_travel, f'{sea}. {sea}', '']
+    assert build_index.topic_texts(cat, tmp_path / 'missing.parquet') == [''] * 4
+    assert not build_index.embed_topics(['', '']).any()  # no topics: no model needed
+    X = np.array([[1, 0], [1, 0], [0, 1], [0, 0]], np.float32)
     R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, topics=X, topic_w=0.3)
     a, d = R.scores([0, 3]).T
     assert a.round(3).tolist() == [1.3, 1.3, 1.0, 1.2]  # d has no topics: the mean of the known ones

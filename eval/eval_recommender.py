@@ -171,9 +171,9 @@ def trials():
             ('year decay 20', put(year_decay=20)),
             ('same language 0.05', put(lang_w=0.05)),
             ('same language 0.1', put(lang_w=0.1)),
-            ('shared Wikipedia topics 0.1', put(topic_w=0.1)),
-            ('shared Wikipedia topics 0.2', put(topic_w=0.2)),
-            ('shared Wikipedia topics 0.3', put(topic_w=0.3))]
+            ('Wikipedia topic vectors 0.4', put(topic_w=0.4)),
+            ('Wikipedia topic vectors 0.7', put(topic_w=0.7)),
+            ('Wikipedia topic vectors 1.0', put(topic_w=1.0))]
 
 
 def tune(bench, q):

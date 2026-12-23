@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.sparse import csr_matrix, save_npz
-from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+from sklearn.feature_extraction.text import CountVectorizer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mini_imdb.data.catalog import ROOT, load_catalog  # noqa: E402
@@ -67,32 +67,44 @@ def topics(categories) -> list[str]:
     return [c for c in categories if not _NOT_TOPIC.search(c)]
 
 
-def topic_matrix(cat, pages=PAGES) -> csr_matrix:
-    """Unit TF-IDF rows over Wikipedia topic categories ('Films about time travel'); a title without any is all zeros."""
+def topic_texts(cat, pages=PAGES) -> list[str]:
+    """Each row's Wikipedia topics ('Films about time travel. Films set in Paris'), '' where it has none."""
     try:
         p = pd.read_parquet(pages, columns=['id', 'lang', 'categories'])
     except (OSError, ValueError):
-        return csr_matrix((len(cat), 1), dtype=np.float32)
-    found = p[p.lang == 'en'].drop_duplicates('id').set_index('id').categories.map(topics)
-    return TfidfVectorizer(analyzer=list, min_df=2, dtype=np.float32).fit_transform(
-        [found.get(i, []) for i in cat.id]).tocsr()
+        return [''] * len(cat)
+    found = p[p.lang == 'en'].drop_duplicates('id').set_index('id').categories
+    return ['. '.join(topics(found.get(i, []))) for i in cat.id]
+
+
+def embed_topics(texts) -> np.ndarray:
+    """One vector per text, all zeros for ''."""
+    rows = [n for n, t in enumerate(texts) if t]
+    out = np.zeros((len(texts), 384), np.float32)
+    if rows:
+        out[rows] = encode([texts[n] for n in rows])
+    return out
+
+
+def encode(texts) -> np.ndarray:
+    from sentence_transformers import SentenceTransformer
+    model = SentenceTransformer(MODEL, device='cpu')
+    return model.encode(texts, batch_size=64, normalize_embeddings=True, show_progress_bar=True)
 
 
 def embed(cat, with_title=True, plot=None) -> np.ndarray:
     """The plot is appended to the description (+0.034 held-out nDCG@10, research/results_niches.md)."""
-    from sentence_transformers import SentenceTransformer
     plot = plot or {}
     texts = [(f"{t}. " * with_title + f"{', '.join(g)}. {d} {plot.get(i, '')}").strip()
              for i, t, g, d in zip(cat.id, cat.title, cat.genres_raw, cat.description)]
-    model = SentenceTransformer(MODEL, device='cpu')
-    return model.encode(texts, batch_size=64, normalize_embeddings=True, show_progress_bar=True)
+    return encode(texts)
 
 
 def main(out: Path = ROOT / 'data' / 'index'):
     cat = load_catalog()
     out.mkdir(parents=True, exist_ok=True)
     save_npz(out / 'counts.npz', count_matrix(cat))
-    save_npz(out / 'topics.npz', topic_matrix(cat))
+    np.save(out / 'topics.npy', embed_topics(topic_texts(cat)).astype(np.float16))
     found = plots()
     print(f'{sum(i in found for i in cat.id)} of {len(cat)} titles have an English Wikipedia plot')
     np.save(out / 'bge.npy', embed(cat, plot=found).astype(np.float16))

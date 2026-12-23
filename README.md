@@ -1,6 +1,6 @@
 # Mini IMDb
 
-Search, recommendations and review analysis for **19,679 movies and TV shows** on Netflix, Prime Video and Disney+, in a [Gradio](https://gradio.app) app. Every model in it is measured against real viewer data, and the numbers below come from held-out splits.
+Search, recommendations and review analysis for **19,622 movies and TV shows** on Netflix, Prime Video and Disney+, in a [Gradio](https://gradio.app) app. Every model in it is measured against real viewer data, and the numbers below come from held-out splits.
 
 ![Search tab: typo-tolerant search, details and "You may also like"](docs/screenshot-search.png)
 
@@ -20,7 +20,7 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 ## How it works
 
 - **Catalogue** (`mini_imdb/data/catalog.py`): the three platform files merged into one row per title, year and type, with canonical genres and accent-safe title matching.
-- **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings at weight 0.35. It adds a release-year bonus `0.2·exp(−|Δyear|/10)` and a light diversity re-rank (DPP, 0.05). Every weight was chosen on a tuning half of films and kept only if its gain held up statistically.
+- **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings (title, genres, description, Wikipedia plot) at weight 0.5. It adds the similarity of `bge-small` vectors of each title's Wikipedia topic categories ("Films about time travel", weight 0.7), a release-year bonus `0.2·exp(−|Δyear|/10)`, 0.05 for the same original language, and a light diversity re-rank (DPP, 0.05). Weights were chosen on tuning halves of the films and checked on the held-out halves; which collected Wikidata and Wikipedia fields helped, and which did not, is in `research/results_collected_data.md`.
 - **Diversity** (`mini_imdb/recommend/diversify.py`): MMR, MSD, DPP, SSD and set-cover re-rankers, written from scratch.
 - **Acclaim** (`mini_imdb/recommend/quality.py`): IMDb weighted rating `v/(v+m)·R + m/(v+m)·C`, as a percentile within movies or within shows, since shows rate about a point higher.
 - **Autocomplete** (`mini_imdb/search/autocomplete.py`): TF-IDF character n-grams pick 500 candidates, then an edit-distance re-rank orders them.
@@ -85,7 +85,7 @@ Build the local data (all of it goes into `data/`, which is gitignored):
 ```bash
 python scripts/download_data.py imdb                    # IMDb ratings files
 python -c "from mini_imdb.data.ratings import build_ratings; build_ratings()"
-python -m scripts.scrape_wikipedia                      # optional, hours: Wikipedia plots the index embeds
+python -m scripts.scrape_wikipedia                      # optional, hours: Wikipedia plots and topics the index embeds
 python scripts/build_index.py                           # recommender vectors (uses torch once)
 python -m scripts.fetch_reviews                         # offline reviews (Stanford IMDb set)
 python -m scripts.train_sentiment                       # sentiment model (GPU optional)
