@@ -7,3 +7,6 @@ scikit-learn>=1.4
 pyarrow>=14
 requests>=2.31
 translate>=3.8
+onnxruntime>=1.20  # Describe a film: runs the BGE model without torch
+tokenizers>=0.20
+huggingface_hub>=0.26

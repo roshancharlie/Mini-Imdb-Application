@@ -1,0 +1,38 @@
+"""Describe a film tab: titles that match a sentence, streaming or not."""
+import gradio as gr
+import pandas as pd
+
+from mini_imdb.ui.common import MISSING, TYPES, catalog, rating_text, types_arg
+
+EXAMPLES = ['a detective hunts a serial killer in Mumbai', 'a robot learns what friendship is',
+            'a small-town team nobody believes in wins the championship']
+
+
+def describe_md(text, type_filter, streaming, known=True):
+    from mini_imdb.search.describe import find
+    if not (text or '').strip():
+        return '_Describe the story in a sentence._'
+    try:
+        found = find(text, kind=(types_arg(type_filter) or [None])[0], streaming=streaming, known=known)
+    except (ImportError, FileNotFoundError):
+        return MISSING.format(what='The description search', cmd='pip install -r requirements.txt && python scripts/download_describe.py')
+    out = []
+    for n, r in enumerate(found.itertuples(), 1):
+        year = f' ({int(r.year)})' if pd.notna(r.year) else ''
+        where = f"{', '.join(catalog().loc[r.id].platforms)} {rating_text(r.id)}" if pd.notna(r.id) else 'not in the streaming lists'
+        about = f"{r.summary} [Wikipedia]({r.wikipedia_url})" if pd.notna(r.summary) else ', '.join(r.genres)
+        out.append(f'**{n}. {r.title}**{year} · {r.type} · {where}  \n<small>{about}</small>')
+    return '\n\n'.join(out) or '_Nothing matched these filters._'
+
+
+def build_tab():
+    text = gr.Textbox(label='What is it about?', placeholder=EXAMPLES[0], info='A sentence works better than single words')
+    with gr.Row():
+        kind = gr.Radio(TYPES, value='All', label='Type')
+        streaming = gr.Checkbox(label='Only on Netflix, Prime Video or Disney+')
+        known = gr.Checkbox(label='Prefer well-known titles', value=True)
+        button = gr.Button('Find', variant='primary')
+    gr.Examples(EXAMPLES, text)
+    out = gr.Markdown()
+    gr.on([text.submit, button.click, kind.change, streaming.change, known.change], describe_md,
+          [text, kind, streaming, known], out)

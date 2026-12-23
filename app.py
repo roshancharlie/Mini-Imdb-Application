@@ -1,7 +1,7 @@
 """Mini IMDb: search, 'you may also like', critically acclaimed, best watches, weekend playlist, review analysis, cast and crew filmographies."""
 import gradio as gr
 
-from mini_imdb.ui import lists, people, reviews, search
+from mini_imdb.ui import describe, lists, people, reviews, search
 # apart from catalog, the names below are only re-exported for tests/test_app.py
 from mini_imdb.ui.common import catalog
 from mini_imdb.ui.people import (FILM_COLUMNS, NO_PEOPLE, PEOPLE_NAMES, PICK_PERSON, credits_choices, film_view,
@@ -12,6 +12,9 @@ with gr.Blocks(title='Mini IMDb') as demo:
     gr.Markdown(f'# 🎬 Mini IMDb\nSearch {len(catalog()):,} movies and shows on Netflix, Prime Video and Disney+.')
     with gr.Tab('Search'):
         search.build_tab()
+
+    with gr.Tab('Describe a film'):
+        describe.build_tab()
 
     with gr.Tab('People'):
         people.build_tab()

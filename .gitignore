@@ -26,3 +26,5 @@ __pycache__/
 /tests/test_hf_dataset.py
 /tests/test_title_maturity.py
 /dataset/final_movie_shows.csv
+/scripts/make_describe.py
+/tests/test_make_describe.py

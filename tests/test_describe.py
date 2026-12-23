@@ -1,0 +1,59 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from mini_imdb.search import describe
+from mini_imdb.ui import describe as tab
+
+
+@pytest.fixture
+def small(monkeypatch):
+    titles = pd.DataFrame({'title': ['Robo', 'Goal', 'Robo Show'], 'year': pd.array([2001, None, 2005], 'Int64'), 'type': ['Movie', 'Movie', 'TV Show'],
+                           'genres': [['drama film'], ['sports film'], []], 'summary': ['A robot.', None, 'Robots.'],
+                           'wikipedia_url': ['https://en.wikipedia.org/wiki/Robo', None, 'u'], 'id': [None, tab.catalog().index[0], None], 'known': [0, 0, 5]})
+    monkeypatch.setattr(describe, '_index', lambda: (titles, np.array([[1, 0], [0, 1], [.9, 0]], np.float32)))
+    monkeypatch.setattr(describe, 'encode', lambda texts: np.array([[1, .1]], np.float32))
+
+
+def test_find_ranks_and_filters(small):
+    assert describe.find('a robot', known=False).title.tolist() == ['Robo', 'Robo Show', 'Goal']
+    assert describe.find('a robot').title.tolist() == ['Robo Show', 'Robo', 'Goal']  # the well-known one, when close
+    assert describe.find('a robot', kind='TV Show').title.tolist() == ['Robo Show']
+    assert describe.find('a robot', streaming=True).title.tolist() == ['Goal']
+    assert describe.find('  ').empty
+
+
+def test_tab_text(small, monkeypatch):
+    md = tab.describe_md('a robot', 'All', False)
+    assert '**2. Robo** (2001)' in md and '[Wikipedia](https://en.wikipedia.org/wiki/Robo)' in md
+    assert '**3. Goal** · Movie' in md and 'sports film' in md  # no year and no summary
+    assert tab.describe_md('', 'All', False).startswith('_Describe')
+
+    def missing():
+        raise FileNotFoundError
+    monkeypatch.setattr(describe, '_index', missing)
+    assert 'scripts/download_describe.py' in tab.describe_md('a robot', 'All', False)
+
+
+def test_catalogue_ids(tmp_path):
+    a, b = tab.catalog().index[:2]
+    titles = pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3', 'Q4'], 'streaming_id': [a, None, None, 'gone']})
+    pd.DataFrame({'id': [b], 'wikidata_id': ['Q2']}).to_parquet(tmp_path / 'w.parquet')
+    assert describe.catalogue_ids(titles, tmp_path / 'w.parquet').fillna('').tolist() == [a, b, '', '']
+    assert describe.catalogue_ids(titles, tmp_path / 'none.parquet').fillna('').tolist() == [a, '', '', '']
+
+
+def test_a_cut_off_download_shows_the_command(small, monkeypatch, tmp_path):
+    monkeypatch.undo()
+    pd.DataFrame({'title': ['A'], 'type': ['Movie'], 'streaming_id': [None], 'wikidata_id': ['Q1'], 'known': [0.0]}).to_parquet(tmp_path / 'titles.parquet')
+    np.save(tmp_path / 'vectors.npy', np.ones((1, 384), np.float16))
+    monkeypatch.setattr(describe, 'FOLDER', tmp_path)
+    describe._index.cache_clear()
+    describe._model.cache_clear()
+    assert 'scripts/download_describe.py' in tab.describe_md('a robot', 'All', False)
+    describe._index.cache_clear()
+
+
+@pytest.mark.skipif(not (describe.FOLDER / 'titles.parquet').exists(), reason='run python scripts/download_describe.py')
+def test_real_search():
+    assert 'Ratatouille' in describe.find('a rat who can cook helps a kitchen boy in Paris').title.tolist()
