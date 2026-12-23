@@ -15,7 +15,7 @@ from sklearn.preprocessing import normalize
 from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
 from mini_imdb.recommend.diversify import diversify
 
-EMB_W = 0.5      # share of the embedding cosine; the rest is the word-count cosine
+EMB_W = 0.5       # share of the embedding cosine; the rest is the word-count cosine
 YEAR_W = 0.2      # bonus of YEAR_W * exp(-|year gap| / YEAR_DECAY)
 YEAR_DECAY = 10.0
 POOL = 50         # candidates that diversity and quality re-rank
@@ -74,12 +74,15 @@ class Recommender:
             + self.topic_scores(rows)
 
     def topic_scores(self, rows) -> np.ndarray | float:
-        """Weighted topic cosine. A title without topics gets the query's mean, so being on Wikipedia is no advantage."""
+        """Weighted topic cosine minus the query's mean, so a title without topics (0) is neither helped nor hurt.
+        Uncentred, it would lift every score and drown relevance where callers multiply by acclaim."""
         if self.topics is None:
             return 0.0
         cos = self.topics @ self.topics[rows].T
         has = self.topics.any(axis=1)
-        cos[~has] = cos[has].mean(axis=0) if has.any() else 0
+        if has.any():
+            cos -= cos[has].mean(axis=0)
+        cos[~has] = 0
         return self.topic_w * cos
 
     def profile_scores(self, seed_ids) -> np.ndarray:

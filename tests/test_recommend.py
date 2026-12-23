@@ -135,5 +135,5 @@ def test_topics_reward_overlap_and_missing_ones_are_neutral(tmp_path):
     X = np.array([[1, 0], [1, 0], [0, 1], [0, 0]], np.float32)
     R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, topics=X, topic_w=0.3)
     a, d = R.scores([0, 3]).T
-    assert a.round(3).tolist() == [1.3, 1.3, 1.0, 1.2]  # d has no topics: the mean of the known ones
+    assert a.round(3).tolist() == [1.1, 1.1, 0.8, 1.0]  # around the mean of the known ones; d has no topics: 0
     assert d.round(3).tolist() == [1.0] * 4
