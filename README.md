@@ -100,13 +100,10 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 
 ## 🧠 How it works
 
-```mermaid
-flowchart TD
-    T[Title you pick] --> W[Words] & E[Story vectors] & P[Topic vectors] & Y[Year and language]
-    W & E & P & Y --> S[Similarity score]
-    S --> Q[Blend in acclaim, re-rank for variety]
-    Q --> R[10 picks, each with a reason]
-```
+1. **Compare.** The title you pick is compared with every other one on its words (genres, cast, directors, story), its story meaning (BGE vectors of the description and plot), its topics (BGE vectors of Wikipedia categories), its year and its language.
+2. **Blend in acclaim.** Among the 50 closest, well-rated titles move up a little.
+3. **Add variety.** A last re-rank avoids ten near-copies.
+4. **Explain.** Each of the 10 picks gets a reason.
 
 <details>
 <summary>👉 <b>Every part in detail</b></summary>
