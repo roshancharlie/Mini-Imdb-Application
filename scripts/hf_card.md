@@ -88,6 +88,9 @@ read from the article's infobox, categories or IMDb link. Wikidata values were n
 {more}
 Share of rows with a value: {more_cover}.
 
+Predicted maturity is a rough guide, not an official rating and not a child-safety filter. On films outside its training
+list, checked against their US rating, it was right about 78% of the time.
+
 How it was collected: every film and series that credits a director or cast member of a catalogue title, then works by
 frequent collaborators, then Indian works by language and country. It is a sample shaped by the catalogue, not a full list
 of films. Not deduplicated beyond the Wikidata item; a few running times are whole-series totals. Films Wikidata labels as

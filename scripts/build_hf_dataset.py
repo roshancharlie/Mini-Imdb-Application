@@ -3,7 +3,7 @@
 Usage: python scripts/build_hf_dataset.py
 Run `python -m mini_imdb.data.wikidata` and `python scripts/expand_titles.py` first (they write data/wikidata.parquet and
 data/titles_expanded.parquet), then `python -m scripts.scrape_wikipedia --out data/wiki_pages_expanded.parquet` and
-`python -m scripts.article_facts`, and, for mood columns,
+`python -m scripts.article_facts`, `python -m scripts.title_extras` and `python -m scripts.title_maturity`, and, for mood columns,
 `python -m mini_imdb.reviews.mood`. Titles listed on Disney+ are left out: that file has no open licence.
 """
 import json
@@ -19,6 +19,7 @@ from mini_imdb.data.catalog import ROOT, load_catalog  # noqa: E402
 from mini_imdb.data.wikipedia import INFOBOX, SECTIONS, wikipedia_articles  # noqa: E402
 from mini_imdb.reviews import mood  # noqa: E402
 from scripts.article_facts import fill_gaps  # noqa: E402
+from scripts.title_extras import FILM_KINDS, SHOW_KINDS  # noqa: E402
 
 CARD = Path(__file__).with_name('hf_card.md')
 LISTS = ['subjects', 'original_language', 'narrative_locations', 'wiki_categories']
@@ -49,6 +50,13 @@ EXPANDED_COLUMNS = {
     'title, original_title': 'English label (else another language\'s) and original title (P1476)',
     'year': 'earliest publication date (P577), or start date for shows; may be in the future for announced works',
     'type': 'Movie or TV Show',
+    'type_id, type_name': 'finer kind from Wikidata P31: ' + ', '.join(f'{n} {name}' for n, name in sorted(
+        {(0, 'film'), (10, 'television series'), *FILM_KINDS.values(), *SHOW_KINDS.values()})),
+    'series_id, series_name': 'Wikidata series the title is part of (P179); known for a minority of titles',
+    'part_number': 'place in that series: the number Wikidata gives (P1545), else the one in the title ("Rocky II")',
+    'maturity': 'family, teen or adult; empty where nothing is known and the prediction is unsure',
+    'maturity_source': '"platform rating", "US rating" (Wikidata P1657), "genre" (erotic films) or "predicted" from text, genres and countries',
+    'maturity_confidence': 'for predictions only: the model\'s own probability, at least 0.6',
     'genres, countries, languages': 'Wikidata P136, P495, P364 + P407 labels',
     'industry': 'derived from languages and countries, e.g. Hollywood, Bollywood (Hindi), Tamil (Kollywood)',
     'directors, cast': 'Wikidata P57 and P161; at most 10 cast names, those with the most works in this table first',
@@ -73,7 +81,8 @@ def add_derived(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def expanded_rows(raw: pd.DataFrame, titles: pd.DataFrame, pages: pd.DataFrame, facts: pd.DataFrame) -> pd.DataFrame:
+def expanded_rows(raw: pd.DataFrame, titles: pd.DataFrame, pages: pd.DataFrame, facts: pd.DataFrame,
+                  extras: pd.DataFrame, maturity: pd.DataFrame) -> pd.DataFrame:
     """Works by the catalogue's people, with Wikidata facts and English Wikipedia text: nothing here says what a
     platform lists, except the link to `titles`. Pornographic films are left out: they name real people."""
     df = raw[~raw.genres.map(lambda g: any(_PORN.search(x) for x in g))].reset_index(drop=True)
@@ -89,6 +98,7 @@ def expanded_rows(raw: pd.DataFrame, titles: pd.DataFrame, pages: pd.DataFrame, 
     pages = pages[(pages.lang == 'en') & linked].drop_duplicates('wikidata_id').rename(columns={'url': 'wikipedia_url', 'revid': 'wikipedia_revid'})
     df = df.merge(pages[['wikidata_id', 'summary', 'plot_text', 'wikipedia_url', 'wikipedia_revid']], 'left', 'wikidata_id')
     df['wikipedia_revid'] = pd.to_numeric(df.wikipedia_revid).astype('Int64')
+    df = df.merge(extras, 'left', 'wikidata_id').merge(maturity, 'left', 'wikidata_id')
     return df[[c for names in EXPANDED_COLUMNS for c in names.split(', ')]]
 
 
@@ -104,7 +114,7 @@ def build_card(df: pd.DataFrame, mood: bool, expanded: pd.DataFrame) -> str:
     more = ''.join(f'| `{k}` | {v} |\n' for k, v in EXPANDED_COLUMNS.items())
     more_cover = ', '.join(f'{c} {filled(c, expanded).mean():.0%}' for c in (
         'year', 'genres', 'countries', 'languages', 'directors', 'cast', 'duration_min', 'imdb_id', 'enwiki_title',
-        'summary', 'plot_text'))
+        'summary', 'plot_text', 'series_id', 'part_number', 'maturity'))
     mood_note = ('Mood scores come from `mini_imdb.reviews.mood.mood_scores()` of the project.' if mood
                  else 'Mood scores were not available for this build, so those columns are absent.')
     return CARD.read_text(encoding='utf-8').format(
@@ -152,7 +162,9 @@ def main(out: Path = ROOT / 'data' / 'hf'):
     pd.DataFrame({'id': df.id, 'embedding': list(embeddings(cat))}).to_parquet(out / 'embeddings.parquet', index=False)
     more = expanded_rows(pd.read_parquet(ROOT / 'data' / 'titles_expanded.parquet'), df,
                          pd.read_parquet(ROOT / 'data' / 'wiki_pages_expanded.parquet'),
-                         pd.read_parquet(ROOT / 'data' / 'article_facts.parquet'))
+                         pd.read_parquet(ROOT / 'data' / 'article_facts.parquet'),
+                         pd.read_parquet(ROOT / 'data' / 'title_extras.parquet'),
+                         pd.read_parquet(ROOT / 'data' / 'title_maturity.parquet'))
     more.to_parquet(out / 'expanded.parquet', index=False)
     (out / 'README.md').write_text(build_card(df, has_mood, more), encoding='utf-8')
     print(f'wrote {len(df)} rows to {out} (mood={has_mood})')

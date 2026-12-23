@@ -85,7 +85,12 @@ def test_expanded_rows_link_only_public_titles_and_drop_porn():
                           'plot_text': None, 'url': 'https://en.wikipedia.org/wiki/A', 'revid': '7'})
     facts = pd.DataFrame({'wikidata_id': ['Q4'], 'year': [1990], 'duration_min': [80.0], 'genres': [['drama film']], 'countries': [[]],
                           'languages': [[]], 'directors': [['Ann Roy']], 'cast': [[]], 'imdb_id': [None]})
-    got = expanded_rows(raw, pd.DataFrame({'id': ['a', 'x'], 'wikidata_id': ['Q1', None]}), pages, facts)
+    got = expanded_rows(raw, pd.DataFrame({'id': ['a', 'x'], 'wikidata_id': ['Q1', None]}), pages, facts,
+                        pd.DataFrame({'wikidata_id': ['Q1'], 'type_id': [2], 'type_name': ['short film'], 'series_id': ['Q9'],
+                                      'series_name': ['S'], 'part_number': [1], 'mpa_rating': [None]}),
+                        pd.DataFrame({'wikidata_id': ['Q4'], 'maturity': ['teen'], 'maturity_source': ['predicted'],
+                                      'maturity_confidence': [0.6]}))
+    assert got.type_name[0] == 'short film' and got.maturity[2] == 'teen'
     assert got.title_id.tolist() == [0, 1, 2]
     assert got.filled_from_wikipedia.tolist() == [[], [], ['genres', 'directors']]  # year and runtime were known
     assert got.summary[0] == 'About A.' and got.summary[1:].isna().all()  # C redirects to its director
