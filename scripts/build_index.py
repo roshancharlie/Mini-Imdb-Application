@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.sparse import csr_matrix, save_npz
-from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mini_imdb.data.catalog import ROOT, load_catalog  # noqa: E402
@@ -21,6 +21,12 @@ WEIGHTS = {'description': 1, 'genres': 1, 'type': 1, 'year': 0, 'age_rating': 1,
            'directors': 3, 'title': 0}
 CAST_TOP = 3
 PAGES = ROOT / 'data' / 'wiki_pages.parquet'  # from the Wikipedia scraper (CC BY-SA); optional
+
+# Categories that repeat another signal (year, language, country) or mark fame or format rather than a topic.
+_NOT_TOPIC = re.compile(r'\d{4}|language|award|winner|nominee|registry|imax|\b3d\b|articles|wikipedia|original (film|program)'
+                        r'|(pictures|studios|entertainment|artists|fox|lionsgate|warner bros\.) films'
+                        r'|films (directed|produced|scored|shot|with screenplays|not released)'
+                        r'|television (films|shows|series|dramas)$|^(netflix|amazon|disney\+)', re.I)
 
 
 def _names(names, top=None) -> str:
@@ -57,6 +63,21 @@ def plots(pages=PAGES) -> dict[str, str]:
     return dict(zip(p.id, p.plot_text))
 
 
+def topics(categories) -> list[str]:
+    return [c for c in categories if not _NOT_TOPIC.search(c)]
+
+
+def topic_matrix(cat, pages=PAGES) -> csr_matrix:
+    """Unit TF-IDF rows over Wikipedia topic categories ('Films about time travel'); a title without any is all zeros."""
+    try:
+        p = pd.read_parquet(pages, columns=['id', 'lang', 'categories'])
+    except (OSError, ValueError):
+        return csr_matrix((len(cat), 1), dtype=np.float32)
+    found = p[p.lang == 'en'].drop_duplicates('id').set_index('id').categories.map(topics)
+    return TfidfVectorizer(analyzer=list, min_df=2, dtype=np.float32).fit_transform(
+        [found.get(i, []) for i in cat.id]).tocsr()
+
+
 def embed(cat, with_title=True, plot=None) -> np.ndarray:
     """The plot is appended to the description (+0.034 held-out nDCG@10, research/results_niches.md)."""
     from sentence_transformers import SentenceTransformer
@@ -71,6 +92,7 @@ def main(out: Path = ROOT / 'data' / 'index'):
     cat = load_catalog()
     out.mkdir(parents=True, exist_ok=True)
     save_npz(out / 'counts.npz', count_matrix(cat))
+    save_npz(out / 'topics.npz', topic_matrix(cat))
     found = plots()
     print(f'{sum(i in found for i in cat.id)} of {len(cat)} titles have an English Wikipedia plot')
     np.save(out / 'bge.npy', embed(cat, plot=found).astype(np.float16))

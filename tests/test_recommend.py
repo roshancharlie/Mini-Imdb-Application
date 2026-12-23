@@ -114,5 +114,25 @@ def test_same_language_bonus_and_country_fallback(tmp_path):
     pd.DataFrame({'id': ['a', 'c'], 'original_language': [['Tamil'], []]}).to_parquet(tmp_path / 'w.parquet')
     langs = original_languages(cat, tmp_path / 'w.parquet')
     assert langs == ['Tamil', 'Hindi', 'English', None]  # Wikidata first, then the country, else unknown
-    R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, langs=['Hindi', 'Hindi', None, None])
+    R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, langs=['Hindi', 'Hindi', None, None],
+                    lang_w=0.1)
     assert R.scores([0])[:, 0].round(3).tolist() == [1.1, 1.1, 1.0, 1.0]  # unknown never matches unknown
+
+
+def test_topics_reward_overlap_and_missing_ones_are_neutral(tmp_path):
+    from scipy.sparse import csr_matrix
+    from mini_imdb.recommend.similar import Recommender
+    from scripts import build_index
+    cat = pd.DataFrame({'id': list('abcd'), 'title': list('ABCD'), 'year': [2000] * 4, 'type': ['Movie'] * 4})
+    time_travel, sea = 'Films about time travel', 'Films set at sea'
+    pd.DataFrame({'id': ['a', 'b', 'c'], 'lang': ['en'] * 3, 'categories': [
+        [time_travel, '2010 films'], [time_travel, 'Films that won an Academy Award'], [sea, sea]]}
+    ).to_parquet(tmp_path / 'p.parquet')
+    assert build_index.topics([time_travel, '2010 films', 'Hindi-language films']) == [time_travel]
+    X = csr_matrix(np.array([[1, 0], [1, 0], [0, 1], [0, 0]], np.float32))  # min_df=2 would drop the sea topic
+    assert (build_index.topic_matrix(cat, tmp_path / 'p.parquet')[:2].toarray() > 0).all()
+    assert build_index.topic_matrix(cat, tmp_path / 'missing.parquet').nnz == 0
+    R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, topics=X, topic_w=0.3)
+    a, d = R.scores([0, 3]).T
+    assert a.round(3).tolist() == [1.3, 1.3, 1.0, 1.2]  # d has no topics: the mean of the known ones
+    assert d.round(3).tolist() == [1.0] * 4

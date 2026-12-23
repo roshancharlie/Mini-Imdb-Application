@@ -15,13 +15,14 @@ from sklearn.preprocessing import normalize
 from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
 from mini_imdb.recommend.diversify import diversify
 
-EMB_W = 0.35      # share of the embedding cosine; the rest is the word-count cosine
+EMB_W = 0.5      # share of the embedding cosine; the rest is the word-count cosine
 YEAR_W = 0.2      # bonus of YEAR_W * exp(-|year gap| / YEAR_DECAY)
 YEAR_DECAY = 10.0
 POOL = 50         # candidates that diversity and quality re-rank
 STRATEGY = 'dpp'  # how diversity re-ranks them; this and DIVERSITY were picked by the eval's tuning half
 DIVERSITY = 0.05
-LANG_W = 0.1      # same original language: +0.017 held-out nDCG@10 over 3 splits, placebos +0.006 at most
+LANG_W = 0.05     # same original language
+TOPIC_W = 0.2     # shared Wikipedia topics: +0.024 held-out nDCG@10 over 3 splits, placebo -0.003
 # first production country -> language, where Wikidata has no original language
 BY_COUNTRY = {'India': 'Hindi', 'United States': 'English', 'United Kingdom': 'English', 'Canada': 'English',
               'Australia': 'English', 'South Korea': 'Korean', 'Japan': 'Japanese', 'France': 'French',
@@ -32,10 +33,12 @@ _VARIANT = re.compile(r'[\(\[][^\)\]]*(4k|uhd|tamil|telugu|hindi|malayalam|kanna
 
 class Recommender:
     def __init__(self, cat, counts: csr_matrix, emb: np.ndarray, emb_w=EMB_W, year_w=YEAR_W,
-                 year_decay=YEAR_DECAY, langs=None, lang_w=LANG_W):
+                 year_decay=YEAR_DECAY, langs=None, lang_w=LANG_W,
+                 topics: csr_matrix | None = None, topic_w=TOPIC_W):
         self.cat = cat
         self.langs = np.array([None] * len(cat) if langs is None else langs, dtype=object)
         self.lang_w = lang_w
+        self.topics, self.topic_w = topics, topic_w  # unit rows, all zeros where a title has none
         self.counts = normalize(counts.astype(np.float32))
         self.emb = normalize(emb.astype(np.float32))
         self.emb_w, self.year_w, self.year_decay = emb_w, year_w, year_decay
@@ -51,7 +54,8 @@ class Recommender:
         cat = load_catalog()
         if json.loads((d / 'ids.json').read_text()) != cat.id.tolist():
             raise RuntimeError('data/index is out of date: run python scripts/build_index.py')
-        return cls(cat, load_npz(d / 'counts.npz'), np.load(d / 'bge.npy'), langs=original_languages(cat))
+        return cls(cat, load_npz(d / 'counts.npz'), np.load(d / 'bge.npy'), langs=original_languages(cat),
+                   topics=load_npz(d / 'topics.npz') if (d / 'topics.npz').exists() else None)
 
     def content(self, rows, cols=slice(None)) -> np.ndarray:
         """Content similarity, shape (len(cols), len(rows))."""
@@ -65,7 +69,17 @@ class Recommender:
         bonus = self.year_w * (self.cat.type.to_numpy()[rows] == 'Movie')
         known = pd.notna(self.langs)
         same = (self.langs[:, None] == self.langs[rows][None, :]) & known[:, None]
-        return self.content(rows) + bonus * np.exp(-gap / self.year_decay) + self.lang_w * same
+        return self.content(rows) + bonus * np.exp(-gap / self.year_decay) + self.lang_w * same \
+            + self.topic_scores(rows)
+
+    def topic_scores(self, rows) -> np.ndarray | float:
+        """Weighted topic cosine. A title without topics gets the query's mean, so being on Wikipedia is no advantage."""
+        if self.topics is None:
+            return 0.0
+        cos = (self.topics @ self.topics[rows].T).toarray()
+        has = np.diff(self.topics.indptr) > 0
+        cos[~has] = cos[has].mean(axis=0) if has.any() else 0
+        return self.topic_w * cos
 
     def profile_scores(self, seed_ids) -> np.ndarray:
         """Mean score of every row against the seeds, aligned to load_catalog() rows. Seeds are not removed."""
