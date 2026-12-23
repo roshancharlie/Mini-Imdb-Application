@@ -91,7 +91,8 @@ def ci(x):
 
 
 class Bench:
-    def __init__(self, cat, cand, truths, queries):
+    def __init__(self, cat, cand, truths, queries, shipped):
+        self.shipped = shipped
         self.cat, self.cand, self.truths, self.queries = cat, cand, truths, queries
         self.emb, self._counts = {}, {}
 
@@ -108,7 +109,8 @@ class Bench:
 
     def recommender(self, cfg):
         return similar.Recommender(self.cat, self.counts(cfg), self.emb[cfg['emb_title']], cfg['emb_w'],
-                                   cfg['year_w'], cfg['year_decay'])
+                                   cfg['year_w'], cfg['year_decay'], langs=self.shipped.langs, lang_w=cfg.get('lang_w', 0),
+                                   topics=self.shipped.topics, topic_w=cfg.get('topic_w', 0))
 
     def scores(self, R, q):
         """Candidate x query scores from the shipped scoring code, the query itself removed."""
@@ -166,7 +168,12 @@ def trials():
             ('year bonus 0.3', put(year_w=0.3)),
             ('year bonus 0.4', put(year_w=0.4)),
             ('year decay 5', put(year_decay=5)),
-            ('year decay 20', put(year_decay=20))]
+            ('year decay 20', put(year_decay=20)),
+            ('same language 0.05', put(lang_w=0.05)),
+            ('same language 0.1', put(lang_w=0.1)),
+            ('Wikipedia topic vectors 0.4', put(topic_w=0.4)),
+            ('Wikipedia topic vectors 0.7', put(topic_w=0.7)),
+            ('Wikipedia topic vectors 1.0', put(topic_w=1.0))]
 
 
 def tune(bench, q):
@@ -288,8 +295,8 @@ def load_bench(ml_dir: Path):
     """(bench, the shipped recommender, share of users with a wide era span)."""
     cat = load_catalog()
     cand, truths, queries, kept = ground_truth(ml_dir, cat)
-    bench = Bench(cat, cand, truths, queries)
     shipped = similar.Recommender.load()
+    bench = Bench(cat, cand, truths, queries, shipped)
     bench.emb[True] = np.load(ROOT / 'data' / 'index' / 'bge.npy')
     # The no-title embeddings are only needed here; the file name changes with the catalogue.
     notitle = ROOT / 'data' / 'eval_cache' / f'emb_notitle_{hashlib.md5("|".join(cat.id).encode()).hexdigest()[:8]}.npy'
@@ -330,8 +337,9 @@ def parts_table(bench, cfg, q):
     say('|---|---|---|')
     full = bench.run(cfg, q)
     for label, v in [('tuned config rebuilt in memory', cfg), ('no year bonus', {**cfg, 'year_w': 0}),
-                     ('counts only', {**cfg, 'emb_w': 0, 'year_w': 0}),
-                     ('embeddings only', {**cfg, 'emb_w': 1, 'year_w': 0})]:
+                     ('no topics', {**cfg, 'topic_w': 0}), ('no language bonus', {**cfg, 'lang_w': 0}),
+                     ('counts only', {**cfg, 'emb_w': 0, 'year_w': 0, 'lang_w': 0, 'topic_w': 0}),
+                     ('embeddings only', {**cfg, 'emb_w': 1, 'year_w': 0, 'lang_w': 0, 'topic_w': 0})]:
         x = bench.run(v, q)
         say(f'| {label} | {x.mean():.3f} | {(x - full).mean():+.3f} {ci(x - full)} |')
     say()

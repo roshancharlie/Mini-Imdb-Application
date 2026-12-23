@@ -141,3 +141,20 @@ def test_recommendation_pages(monkeypatch):
     assert search.recs_page(ids[0], 0.05, 'All', [], 9)[1:] == (4, 'Page 4 of 4')  # Next past the end stays put
     assert search.recs_page(ids[0], 0.05, 'All', [], 0)[1] == 1
     assert calls == [10, 100]  # ranked once, then pages come from the cache
+
+
+@pytest.mark.parametrize('error', [RuntimeError('out of date'), FileNotFoundError()])
+def test_missing_or_old_index_shows_the_command(monkeypatch, error):
+    from mini_imdb.recommend.similar import Recommender
+    from mini_imdb.ui import common, lists, search
+
+    def load(*a):
+        raise error
+
+    monkeypatch.setattr(Recommender, 'load', load)
+    common.recommender.cache_clear()
+    search._ranking.cache_clear()
+    i = app.catalog().index[0]
+    assert search.recs_page(i, 0.05, 'All', [])[0] == common.NO_INDEX
+    assert lists.best_watches_md(False, 'All', [], i) == common.NO_INDEX
+    assert lists.playlist_md(5, 'any', [], i) == common.NO_INDEX

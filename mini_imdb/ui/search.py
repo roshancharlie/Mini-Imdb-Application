@@ -5,8 +5,8 @@ import gradio as gr
 import pandas as pd
 
 from mini_imdb.recommend.similar import DIVERSITY
-from mini_imdb.ui.common import (MISSING, PLATFORMS, TYPES, card_list, catalog, rating_text, recommender, suggest,
-                                 types_arg)
+from mini_imdb.ui.common import (INDEX_ERRORS, NO_INDEX, PLATFORMS, TYPES, card_list, catalog, rating_text, recommender,
+                                 suggest, types_arg)
 from mini_imdb.ui.people import credits_choices, filmography_view
 from mini_imdb.ui.reviews import review_columns, wiki
 
@@ -40,8 +40,8 @@ def recs_page(i, diversity, type_filter, platforms, page=1):
         return '', 1, ''
     try:
         ranked = _ranking(i, diversity, tuple(types_arg(type_filter) or ()), tuple(sorted(platforms or ())))
-    except (ImportError, FileNotFoundError):
-        return MISSING.format(what='The recommender index', cmd='python scripts/build_index.py'), 1, ''
+    except INDEX_ERRORS:
+        return NO_INDEX, 1, ''
     pages = max(1, -(-len(ranked) // PAGE))
     page = min(max(int(page), 1), pages)
     start = (page - 1) * PAGE

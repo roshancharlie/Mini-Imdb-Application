@@ -21,3 +21,9 @@ def test_catalog_is_one_row_per_title_with_unique_ids():
     movies = cat[cat['type'] == 'Movie']
     assert movies['duration_min'].notna().mean() > 0.95
     assert cat['platforms'].map(len).max() >= 2  # some titles are on more than one service
+
+
+def test_platform_test_uploads_are_dropped_but_real_titles_stay():
+    titles = set(load_catalog().title)
+    assert {'Johnny Test', 'The Alpha Test', 'Test', 'Attitude Test', 'Elfen Lied'} <= titles
+    assert not {'ACT 2 - Series 10', 'Gamma smoke test', 'Movie10x', 'Asin_tombstone_test_target', 'Clip: 1'} & titles

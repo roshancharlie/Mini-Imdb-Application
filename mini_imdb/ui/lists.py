@@ -3,7 +3,8 @@ import gradio as gr
 import pandas as pd
 
 from mini_imdb.data.catalog import load_catalog
-from mini_imdb.ui.common import MISSING, PLATFORMS, TYPES, card_list, catalog, suggest, types_arg
+from mini_imdb.ui.common import (INDEX_ERRORS, MISSING, NO_INDEX, PLATFORMS, TYPES, card_list, catalog, suggest,
+                                 types_arg)
 
 MOODS = ['any', 'light', 'tense', 'dark', 'uplifting']
 
@@ -26,8 +27,11 @@ def best_watches_md(hidden, type_filter, platforms, *picks):
     if not seeds:
         return '_Pick one to three titles you liked._'
     from mini_imdb.recommend.playlist import best_watches
-    return card_list(best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter),
-                                  platforms=platforms or None))
+    try:
+        picks = best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter), platforms=platforms or None)
+    except INDEX_ERRORS:
+        return NO_INDEX
+    return card_list(picks)
 
 
 def playlist_md(hours, mood, platforms, *picks):
@@ -35,7 +39,10 @@ def playlist_md(hours, mood, platforms, *picks):
     if not seeds:
         return '_Pick one to three films you liked._'
     from mini_imdb.recommend.playlist import weekend_playlist
-    plan = weekend_playlist(seeds, hours=hours, platforms=platforms or None, mood=None if mood == 'any' else mood)
+    try:
+        plan = weekend_playlist(seeds, hours=hours, platforms=platforms or None, mood=None if mood == 'any' else mood)
+    except INDEX_ERRORS:
+        return NO_INDEX
     if not plan:
         return '_Nothing fits that time budget with these filters._'
     total = sum(p['minutes'] for p in plan)

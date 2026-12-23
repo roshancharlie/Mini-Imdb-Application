@@ -10,6 +10,8 @@ from mini_imdb.data.catalog import load_catalog
 PLATFORMS = ['Netflix', 'Prime Video', 'Disney+']
 TYPES = ['All', 'Movie', 'TV Show']
 MISSING = '⚠️ {what} is not built yet. Run `{cmd}` (see README).'
+NO_INDEX = '⚠️ The recommender index is missing or out of date. Run `python scripts/build_index.py` (see README).'
+INDEX_ERRORS = (ImportError, FileNotFoundError, RuntimeError)  # Recommender.load() raises RuntimeError when out of date
 
 
 @lru_cache(maxsize=1)

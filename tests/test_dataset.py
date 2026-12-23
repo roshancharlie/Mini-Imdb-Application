@@ -71,10 +71,45 @@ def test_disney_rows_are_left_out():
     assert open_rows(cat).platforms.tolist() == [['Netflix']]
 
 
+def test_expanded_rows_link_only_public_titles_and_drop_porn():
+    pytest.importorskip('mwparserfromhell')
+    from scripts.build_hf_dataset import EXPANDED_COLUMNS, expanded_rows
+    raw = pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3', 'Q4'], 'title': list('ABCD'), 'original_title': None, 'year': 2000,
+                        'type': 'Movie', 'genres': [['drama film'], ['gay pornographic film'], ['poverty porn'], []],
+                        'countries': [[]] * 4, 'languages': [[]] * 4, 'industry': ['Hollywood', '', '', ''],
+                        'directors': [[]] * 4, 'cast': [[]] * 4, 'duration_min': 90.0, 'imdb_id': None, 'enwiki_title': None,
+                        'native_wiki': [None, None, {'lang': 'fr', 'title': 'C (film)'}, None],
+                        'catalogue_id': ['a', None, 'disney-c', None], 'platforms': [['Netflix'], [], ['Disney+'], []]})
+    got = expanded_rows(raw, pd.DataFrame({'id': ['a', 'x'], 'wikidata_id': ['Q1', None]}))
+    assert got.wikidata_id.tolist() == ['Q1', 'Q3', 'Q4']
+    assert got.title_id.isna().tolist() == [False, True, True]  # the Disney+ link is not published
+    assert got.native_wiki_title[1] == 'C (film)' and pd.isna(got.industry[1])
+    assert list(got) == ', '.join(EXPANDED_COLUMNS).split(', ')
+
+
 def test_push_script_import_has_no_side_effects(monkeypatch):
     import huggingface_hub
     monkeypatch.setattr(huggingface_hub, 'HfApi', lambda *a, **k: pytest.fail('import touched the Hub'))
     import scripts.push_hf_dataset  # noqa: F401
+
+
+def test_push_fills_in_the_repo_id_in_one_commit(monkeypatch, tmp_path):
+    import huggingface_hub
+    from scripts import push_hf_dataset as push
+    for name in push.FILES:
+        (tmp_path / name).write_text('load_dataset("<repo-id>")', encoding='utf-8')
+    commits = []
+
+    class Hub:
+        def create_repo(self, *a, **k): pass
+        def create_commit(self, **k): commits.append(k)
+
+    monkeypatch.setattr(push, 'FOLDER', tmp_path)
+    monkeypatch.setattr(huggingface_hub, 'HfApi', Hub)
+    push.main(['--repo-id', 'me/films'])
+    files = {op.path_in_repo: op.path_or_fileobj for op in commits[0]['operations']}
+    assert len(commits) == 1 and list(files) == push.FILES
+    assert files['README.md'] == b'load_dataset("me/films")'
 
 
 @built

@@ -1,10 +1,12 @@
-"""Build data/hf/: titles.parquet, embeddings.parquet and the dataset card. Does not upload anything.
+"""Build data/hf/: titles.parquet, embeddings.parquet, expanded.parquet and the dataset card. Does not upload anything.
 
 Usage: python scripts/build_hf_dataset.py
-Run `python -m mini_imdb.data.wikidata` first (it writes data/wikidata.parquet) and, for mood columns,
+Run `python -m mini_imdb.data.wikidata` and `python scripts/expand_titles.py` first (they write data/wikidata.parquet and
+data/titles_expanded.parquet) and, for mood columns,
 `python -m mini_imdb.reviews.mood`. Titles listed on Disney+ are left out: that file has no open licence.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -38,6 +40,21 @@ COLUMNS = {
     'wiki_categories': 'categories written in the article (template-added ones are absent)',
 }
 
+EXPANDED_COLUMNS = {
+    'wikidata_id': 'Wikidata item, unique per row',
+    'title_id': 'the `id` of the same title in config `titles`, if it is there',
+    'title, original_title': 'English label (else another language\'s) and original title (P1476)',
+    'year': 'earliest publication date (P577), or start date for shows; may be in the future for announced works',
+    'type': 'Movie or TV Show',
+    'genres, countries, languages': 'Wikidata P136, P495, P364 + P407 labels',
+    'industry': 'derived from languages and countries, e.g. Hollywood, Bollywood (Hindi), Tamil (Kollywood)',
+    'directors, cast': 'Wikidata P57 and P161; at most 10 cast names, those with the most works in this table first',
+    'duration_min': 'running time (P2047) in minutes, the shortest if several',
+    'imdb_id': 'IMDb title id (P345), a join key',
+    'enwiki_title, native_wiki_lang, native_wiki_title': 'article titles on English Wikipedia and, for other languages, its own',
+}
+_PORN = re.compile(r'(?<!poverty )porn|sex tape|hentai|tentacle erotica', re.I)
+
 
 def open_rows(cat: pd.DataFrame) -> pd.DataFrame:
     """Drop every title listed on Disney+, not only Disney-only ones: a merged row may carry that file's text."""
@@ -50,20 +67,37 @@ def add_derived(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def build_card(df: pd.DataFrame, mood: bool) -> str:
-    def filled(column):
-        return df[column].map(lambda v: len(v) > 0 if isinstance(v, list) else pd.notna(v))
+def expanded_rows(raw: pd.DataFrame, titles: pd.DataFrame) -> pd.DataFrame:
+    """Works by the catalogue's people, Wikidata values only: nothing here says what a platform lists, except the link
+    to `titles`. Pornographic films are left out: they name real people."""
+    df = raw[~raw.genres.map(lambda g: any(_PORN.search(x) for x in g))].reset_index(drop=True)
+    public = titles.dropna(subset=['wikidata_id']).drop_duplicates('wikidata_id').set_index('wikidata_id').id
+    df['title_id'] = df.wikidata_id.map(public)
+    df['industry'] = df.industry.replace('', None)
+    for part in ('lang', 'title'):
+        df[f'native_wiki_{part}'] = df.native_wiki.map(lambda v, part=part: v[part] if isinstance(v, dict) else None)
+    return df[[c for names in EXPANDED_COLUMNS for c in names.split(', ')]]
+
+
+def build_card(df: pd.DataFrame, mood: bool, expanded: pd.DataFrame) -> str:
+    def filled(column, df=df):
+        return df[column].map(lambda v: len(v) > 0 if isinstance(v, (list, np.ndarray)) else pd.notna(v))
 
     cover = ''.join(
         f'| {c} | {filled(c)[df.type == "Movie"].mean():.0%} | {filled(c)[df.type == "TV Show"].mean():.0%} |\n'
         for c in ['wikidata_id', 'imdb_id', 'rt_score', 'metacritic', 'subjects', 'wikipedia_title', 'summary',
                   *[s for s in SECTIONS], *INFOBOX, 'wiki_categories'] if c in df)
     columns = ''.join(f'| `{k}` | {v} |\n' for k, v in COLUMNS.items())
+    more = ''.join(f'| `{k}` | {v} |\n' for k, v in EXPANDED_COLUMNS.items())
+    more_cover = ', '.join(f'{c} {filled(c, expanded).mean():.0%}' for c in (
+        'year', 'genres', 'countries', 'languages', 'directors', 'cast', 'duration_min', 'imdb_id', 'enwiki_title'))
     mood_note = ('Mood scores come from `mini_imdb.reviews.mood.mood_scores()` of the project.' if mood
                  else 'Mood scores were not available for this build, so those columns are absent.')
     return CARD.read_text(encoding='utf-8').format(
         total=len(df), movies=(df.type == 'Movie').sum(), shows=(df.type == 'TV Show').sum(),
-        columns=columns, mood_note=mood_note, cover=cover)
+        columns=columns, mood_note=mood_note, cover=cover, more=more, more_cover=more_cover, more_total=len(expanded),
+        more_movies=(expanded.type == 'Movie').sum(), more_shows=(expanded.type == 'TV Show').sum(),
+        linked=expanded.title_id.notna().sum())
 
 
 def embeddings(cat: pd.DataFrame) -> np.ndarray:
@@ -74,8 +108,8 @@ def embeddings(cat: pd.DataFrame) -> np.ndarray:
         if cat.id.isin(rows).all():
             vectors = np.load(index / 'bge.npy')[cat.id.map(rows)].astype(np.float32)
             return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
-    from scripts.build_index import embed
-    return embed(cat).astype(np.float32)
+    from scripts.build_index import embed, plots
+    return embed(cat, plot=plots()).astype(np.float32)
 
 
 def main(out: Path = ROOT / 'data' / 'hf'):
@@ -101,7 +135,9 @@ def main(out: Path = ROOT / 'data' / 'hf'):
     out.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out / 'titles.parquet', index=False)
     pd.DataFrame({'id': df.id, 'embedding': list(embeddings(cat))}).to_parquet(out / 'embeddings.parquet', index=False)
-    (out / 'README.md').write_text(build_card(df, has_mood), encoding='utf-8')
+    more = expanded_rows(pd.read_parquet(ROOT / 'data' / 'titles_expanded.parquet'), df)
+    more.to_parquet(out / 'expanded.parquet', index=False)
+    (out / 'README.md').write_text(build_card(df, has_mood, more), encoding='utf-8')
     print(f'wrote {len(df)} rows to {out} (mood={has_mood})')
 
 

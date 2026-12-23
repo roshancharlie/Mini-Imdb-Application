@@ -21,6 +21,9 @@ _GENRE_FIXES = {'dramas': 'drama', 'comedies': 'comedy', 'thrillers': 'thriller'
                 'musical': 'music & musicals', 'talk show': 'talk show & variety', 'variety': 'talk show & variety',
                 'talk show and variety': 'talk show & variety', 'series': ''}
 _GENERIC = {'', 'shows', 'movies', 'tv'}
+# Prime Video's own test uploads, left in its title list ('Gamma smoke test', 'ACT 2 - Title after removing 1C')
+_TEST_TITLE = re.compile(r'\b1C\b|_test|test_|tombstonetest|^sslm|^movie10[xy]$|smoke test|qa test|curation testing|'
+                         r'^projectun|validation check capi|multiple test \d|^testing title|^dmec and other$|^image test$', re.I)
 
 
 def _fold_latin_accents(t: str) -> str:
@@ -62,6 +65,11 @@ def _slug(s: str) -> str:
     return re.sub(r'[^a-z0-9]+', '-', norm_title(s)).strip('-') or 'title'
 
 
+def is_test_upload(title: str, cast: list[str]) -> bool:
+    """Their cast is a bare number or 'Test Actor 1', or the title carries a test token."""
+    return any(n.isdigit() or n.startswith('Test Actor') for n in cast[:1]) or bool(_TEST_TITLE.search(title))
+
+
 @lru_cache(maxsize=1)
 def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
     """One row per title. `id` is stable, `key` (norm_title|year|type) is the join key; list columns hold strings.
@@ -96,6 +104,8 @@ def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
 
     base = cat['title'].map(_slug) + '-' + cat['year'].astype(str) + cat['type'].map({'Movie': '', 'TV Show': '-tv'})
     cat['id'] = base + base.groupby(base).cumcount().map(lambda n: f'-{n + 1}' if n else '')
+    # after the ids, so dropping rows changes no other title's id
+    cat = cat[[not is_test_upload(t, c) for t, c in zip(cat['title'], cat['cast'])]].reset_index(drop=True)
     cols = ['id', 'title', 'year', 'type', 'genres', 'genres_raw', 'description', 'cast', 'directors', 'countries',
             'age_rating', 'duration_min', 'seasons', 'platforms', 'key']
     return cat[cols]
