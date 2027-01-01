@@ -57,6 +57,18 @@ def test_tab_text(small, monkeypatch):
     assert 'scripts/download_describe.py' in tab.describe_md('a robot', 'All', False)
 
 
+def test_hint_only_when_nothing_stands_out(small, monkeypatch):
+    titles = describe._index()[0].iloc[[0] * 10]
+    vectors = np.tile(np.array([1, 0], np.float32), (10, 1))
+    monkeypatch.setattr(describe, '_index', lambda: (titles, vectors))
+    monkeypatch.setattr(describe, '_keywords', lambda: lambda text: 0)
+    md = tab.describe_md('a robot', 'All', False)
+    assert md.startswith('_Several titles could fit') and 'Released around' in md and '**10. Robo**' in md
+    assert 'Released around' not in tab.describe_md('a robot', 'All', False, decade='2000s')
+    vectors[1:] = 0  # one clear winner
+    assert tab.describe_md('a robot', 'All', False).startswith('**1.')
+
+
 def test_catalogue_ids(tmp_path):
     a, b = tab.catalog().index[:2]
     titles = pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3', 'Q4'], 'streaming_id': [a, None, None, 'gone']})

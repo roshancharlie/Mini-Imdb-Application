@@ -9,7 +9,7 @@ EXAMPLES = ['a detective hunts a serial killer in Mumbai', 'a robot learns what 
 
 
 def describe_md(text, type_filter, streaming, known=True, decade='Any'):
-    from mini_imdb.search.describe import find
+    from mini_imdb.search.describe import UNSURE_GAP, find
     if not (text or '').strip():
         return '_Describe the story in a sentence._'
     try:
@@ -18,6 +18,9 @@ def describe_md(text, type_filter, streaming, known=True, decade='Any'):
     except (ImportError, FileNotFoundError):
         return MISSING.format(what='The description search', cmd='pip install -r requirements.txt && python scripts/download_describe.py')
     out = []
+    if len(found) == 10 and found.score.iat[0] - found.score.iat[-1] < UNSURE_GAP:
+        when = ', or pick a decade under “Released around”' if decade == 'Any' else ''
+        out.append(f'_Several titles could fit. Try adding a name or a place{when}._')
     for n, r in enumerate(found.itertuples(), 1):
         year = f' ({int(r.year)})' if pd.notna(r.year) else ''
         where = f"{', '.join(catalog().loc[r.id].platforms)} {rating_text(r.id)}" if pd.notna(r.id) else 'not in the streaming lists'

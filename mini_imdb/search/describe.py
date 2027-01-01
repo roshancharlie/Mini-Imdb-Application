@@ -19,6 +19,7 @@ TOPIC_W, TITLE_W = 0.1, 0.2
 KNOWN_W = 0.03
 KEYWORD_W = 0.1  # chosen on 1,000 platform descriptions; on 1,000 others, first place went from 32.8% to 35.3%
 DECADE_W = 0.06  # lowers other decades but keeps them, as people misremember: hiding them loses the title when the decade is wrong
+UNSURE_GAP = 0.04  # 1st to 10th score; below it, 19% of platform descriptions (whole or 10 words) hit the ten, else 53%
 MAX_TOKENS = 512
 
 
@@ -71,8 +72,8 @@ def catalogue_ids(titles: pd.DataFrame, wikidata=ROOT / 'data' / 'wikidata.parqu
 
 def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = False, known: bool = True,
          decade: int | None = None) -> pd.DataFrame:
-    """The k best titles for a description. kind: 'Movie' or 'TV Show'; streaming: only titles of the app's catalogue;
-    known: lean a little toward well-known titles; decade: lean toward titles released then, such as 1990."""
+    """The k best titles for a description, with their score. kind: 'Movie' or 'TV Show'; streaming: only titles of the
+    app's catalogue; known: lean a little toward well-known titles; decade: lean toward titles of that one, like 1990."""
     titles, vectors = _index()
     if not text.strip():
         return titles.iloc[:0]
@@ -86,4 +87,5 @@ def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = Fals
     if streaming:
         score[titles.id.isna().to_numpy()] = -np.inf
     best = np.argsort(-score, kind='stable')[:k]
-    return titles.iloc[best[np.isfinite(score[best])]]
+    best = best[np.isfinite(score[best])]
+    return titles.iloc[best].assign(score=score[best])
