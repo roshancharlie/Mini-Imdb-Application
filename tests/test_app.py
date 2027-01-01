@@ -159,3 +159,20 @@ def test_missing_or_old_index_shows_the_command(monkeypatch, error):
     assert lists.best_watches_md(False, 'All', [], i) == common.NO_INDEX
     assert lists.best_watches_md(False, 'All', [], None, None, None, i) == common.NO_INDEX  # only the friend picked
     assert lists.playlist_md(5, 'any', [], i) == common.NO_INDEX
+
+
+def test_lists_share_one_loaded_recommender(monkeypatch):
+    from mini_imdb.recommend import playlist
+    from mini_imdb.recommend.similar import Recommender
+    from mini_imdb.ui import common, lists
+
+    loads, used = [], []
+    monkeypatch.setattr(Recommender, 'load', lambda *a: loads.append(1) or 'rec')
+    for name in ('best_watches', 'weekend_playlist'):
+        monkeypatch.setattr(playlist, name, lambda *a, rec=None, **kw: used.append(rec) or [])
+    common.recommender.cache_clear()
+    i = app.catalog().index[0]
+    lists.best_watches_md(False, 'All', [], i)
+    lists.playlist_md(5, 'any', [], i)
+    common.recommender.cache_clear()
+    assert used == ['rec', 'rec'] and loads == [1]

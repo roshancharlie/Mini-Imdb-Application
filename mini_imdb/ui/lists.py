@@ -3,8 +3,8 @@ import gradio as gr
 import pandas as pd
 
 from mini_imdb.data.catalog import load_catalog
-from mini_imdb.ui.common import (INDEX_ERRORS, MISSING, NO_INDEX, PLATFORMS, TYPES, card_list, catalog, suggest,
-                                 types_arg)
+from mini_imdb.ui.common import (INDEX_ERRORS, MISSING, NO_INDEX, PLATFORMS, TYPES, card_list, catalog, recommender,
+                                 suggest, types_arg)
 
 MOODS = ['any', 'light', 'tense', 'dark', 'uplifting']
 
@@ -30,7 +30,7 @@ def best_watches_md(hidden, type_filter, platforms, *picks):
     from mini_imdb.recommend.playlist import best_watches
     try:
         picks = best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter), platforms=platforms or None,
-                             friend_ids=friend)
+                             friend_ids=friend, rec=recommender())
     except INDEX_ERRORS:
         return NO_INDEX
     return card_list(picks)
@@ -42,7 +42,8 @@ def playlist_md(hours, mood, platforms, *picks):
         return '_Pick one to three films you liked._'
     from mini_imdb.recommend.playlist import weekend_playlist
     try:
-        plan = weekend_playlist(seeds, hours=hours, platforms=platforms or None, mood=None if mood == 'any' else mood)
+        plan = weekend_playlist(seeds, hours=hours, platforms=platforms or None, mood=None if mood == 'any' else mood,
+                                rec=recommender())
     except INDEX_ERRORS:
         return NO_INDEX
     if not plan:
