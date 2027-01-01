@@ -8,12 +8,13 @@ EXAMPLES = ['a detective hunts a serial killer in Mumbai', 'a robot learns what 
             'a small-town team nobody believes in wins the championship']
 
 
-def describe_md(text, type_filter, streaming, known=True):
+def describe_md(text, type_filter, streaming, known=True, decade='Any'):
     from mini_imdb.search.describe import find
     if not (text or '').strip():
         return '_Describe the story in a sentence._'
     try:
-        found = find(text, kind=(types_arg(type_filter) or [None])[0], streaming=streaming, known=known)
+        found = find(text, kind=(types_arg(type_filter) or [None])[0], streaming=streaming, known=known,
+                     decade=None if decade == 'Any' else int(decade[:4]))
     except (ImportError, FileNotFoundError):
         return MISSING.format(what='The description search', cmd='pip install -r requirements.txt && python scripts/download_describe.py')
     out = []
@@ -31,8 +32,10 @@ def build_tab():
         kind = gr.Radio(TYPES, value='All', label='Type')
         streaming = gr.Checkbox(label='Only on Netflix, Prime Video or Disney+')
         known = gr.Checkbox(label='Prefer well-known titles', value=True)
+        decade = gr.Dropdown(['Any'] + [f'{d}s' for d in range(2020, 1910, -10)], value='Any', label='Released around',
+                             info='A best guess is fine')
         button = gr.Button('Find', variant='primary')
     gr.Examples(EXAMPLES, text)
     out = gr.Markdown()
-    gr.on([text.submit, button.click, kind.change, streaming.change, known.change], describe_md,
-          [text, kind, streaming, known], out)
+    gr.on([text.submit, button.click, kind.change, streaming.change, known.change, decade.change], describe_md,
+          [text, kind, streaming, known, decade], out)

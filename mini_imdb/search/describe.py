@@ -1,8 +1,9 @@
-"""Find a film from a description: BGE vectors of 201,750 titles, searched without torch.
+"""Find a film from a description: BGE vectors of 201,750 titles, searched without torch, plus a keyword search.
 
 scripts/download_describe.py fills data/describe/. A title's vector is its story, plus a little of its Wikipedia topics, minus
 a little of its name, so that "underdogs" does not only find films called Underdogs. On 1,500 platform descriptions the
 right title came first for 33.7% and in the first ten for 52.3%; the story vector alone gave 29.3% and 47.7%.
+The keyword search catches names and places that a vector blurs.
 """
 from functools import lru_cache
 
@@ -10,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.search import keywords
 
 FOLDER = ROOT / 'data' / 'describe'
 ASK = 'Represent this sentence for searching relevant passages: '  # how BGE expects a query to start
@@ -17,6 +19,8 @@ TOPIC_W, TITLE_W = 0.1, 0.2
 # per tenfold longer Wikipedia article. 11 of 15 everyday descriptions of famous films then find theirs in the first ten,
 # not 6, for 0.7 points on the platform descriptions; 0.06 costs 6 points and buries little-known films
 KNOWN_W = 0.03
+KEYWORD_W = 0.1  # chosen on 1,000 platform descriptions; on 1,000 others, first place went from 32.8% to 35.3%
+DECADE_W = 0.06  # lowers other decades but keeps them, as people misremember: hiding them loses the title when the decade is wrong
 MAX_TOKENS = 512
 
 
@@ -48,6 +52,16 @@ def _index() -> tuple[pd.DataFrame, np.ndarray]:
     return titles.assign(id=catalogue_ids(titles)), vectors
 
 
+def build_keywords() -> None:
+    titles = pd.read_parquet(FOLDER / 'titles.parquet', columns=['title', 'genres', 'summary'])
+    keywords.build(titles.title + '. ' + titles.genres.map(' '.join) + '. ' + titles.summary.fillna(''), FOLDER / 'keywords.npz')
+
+
+@lru_cache(maxsize=1)
+def _keywords():
+    return keywords.load(FOLDER / 'keywords.npz')
+
+
 def catalogue_ids(titles: pd.DataFrame, wikidata=ROOT / 'data' / 'wikidata.parquet') -> pd.Series:
     """The app's id of each title that streams. data/wikidata.parquet, if built, adds the Disney+ ones the download leaves out."""
     ids = titles.streaming_id
@@ -57,15 +71,18 @@ def catalogue_ids(titles: pd.DataFrame, wikidata=ROOT / 'data' / 'wikidata.parqu
     return ids.where(ids.isin(load_catalog().id))
 
 
-def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = False, known: bool = True) -> pd.DataFrame:
+def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = False, known: bool = True,
+         decade: int | None = None) -> pd.DataFrame:
     """The k best titles for a description. kind: 'Movie' or 'TV Show'; streaming: only titles of the app's catalogue;
-    known: lean a little toward well-known titles."""
+    known: lean a little toward well-known titles; decade: lean toward titles released then, such as 1990."""
     titles, vectors = _index()
     if not text.strip():
         return titles.iloc[:0]
-    score = vectors @ encode([ASK + text.strip()])[0]
+    score = vectors @ encode([ASK + text.strip()])[0] + KEYWORD_W * _keywords()(text)
     if known:
         score += KNOWN_W * titles.known.to_numpy(np.float32)
+    if decade:
+        score[(titles.year // 10 * 10 != decade).fillna(True).to_numpy(bool)] -= DECADE_W
     if kind:
         score[(titles.type != kind).to_numpy()] = -np.inf
     if streaming:

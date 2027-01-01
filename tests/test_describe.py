@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mini_imdb.search import describe
+from mini_imdb.search import describe, keywords
 from mini_imdb.ui import describe as tab
 
 
@@ -13,6 +13,7 @@ def small(monkeypatch):
                            'wikipedia_url': ['https://en.wikipedia.org/wiki/Robo', None, 'u'], 'id': [None, tab.catalog().index[0], None], 'known': [0, 0, 5]})
     monkeypatch.setattr(describe, '_index', lambda: (titles, np.array([[1, 0], [0, 1], [.9, 0]], np.float32)))
     monkeypatch.setattr(describe, 'encode', lambda texts: np.array([[1, .1]], np.float32))
+    monkeypatch.setattr(describe, '_keywords', lambda: lambda text: np.array([0, 0, 0], np.float32))
 
 
 def test_find_ranks_and_filters(small):
@@ -21,6 +22,27 @@ def test_find_ranks_and_filters(small):
     assert describe.find('a robot', kind='TV Show').title.tolist() == ['Robo Show']
     assert describe.find('a robot', streaming=True).title.tolist() == ['Goal']
     assert describe.find('  ').empty
+
+
+def test_a_decade_leans_but_never_hides(small, monkeypatch):
+    monkeypatch.setattr(describe, 'DECADE_W', 0.2)  # the vectors are 0.1 apart
+    assert describe.find('a robot', known=False, decade=2000).title.tolist() == ['Robo', 'Robo Show', 'Goal']  # Goal has no year
+    titles, vectors = describe._index()
+    monkeypatch.setattr(describe, '_index', lambda: (titles.assign(year=pd.array([1999, None, 2005], 'Int64')), vectors))
+    assert describe.find('a robot', known=False, decade=2000).title.tolist() == ['Robo Show', 'Robo', 'Goal']
+    assert '**1. Robo Show**' in tab.describe_md('a robot', 'All', False, False, '2000s')
+    assert '**1. Robo**' in tab.describe_md('a robot', 'All', False, False, 'Any')
+
+
+def test_keywords_lift_the_title_that_uses_the_word(small, monkeypatch, tmp_path):
+    keywords.build(pd.Series(['a robot in Galway', 'a robot and a robot', 'a robot visits Galway and the long road home', 'the road']), tmp_path / 'k.npz')
+    score = keywords.load(tmp_path / 'k.npz')
+    first, robot_only, longer, neither = score('the robot of GALWAY')
+    assert first == 1 and first > longer > robot_only > neither == 0  # the rare word counts most, a short text more than a long one
+    assert not score('the of unheardof').any()
+    monkeypatch.setattr(describe, '_keywords', lambda: lambda text: np.array([0, 0, 1], np.float32))
+    monkeypatch.setattr(describe, 'KEYWORD_W', 0.2)  # the vectors are 0.1 apart
+    assert describe.find('a robot', known=False).title.tolist() == ['Robo Show', 'Robo', 'Goal']  # Robo is first without it
 
 
 def test_tab_text(small, monkeypatch):

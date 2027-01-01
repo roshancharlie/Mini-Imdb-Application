@@ -3,8 +3,8 @@ import gradio as gr
 import pandas as pd
 
 from mini_imdb.data.catalog import load_catalog
-from mini_imdb.ui.common import (INDEX_ERRORS, MISSING, NO_INDEX, PLATFORMS, TYPES, card_list, catalog, suggest,
-                                 types_arg)
+from mini_imdb.ui.common import (INDEX_ERRORS, MISSING, NO_INDEX, PLATFORMS, TYPES, card_list, catalog, recommender,
+                                 suggest, types_arg)
 
 MOODS = ['any', 'light', 'tense', 'dark', 'uplifting']
 
@@ -23,12 +23,14 @@ def acclaimed_table(type_filter, genre, decade, platform, hidden):
 
 
 def best_watches_md(hidden, type_filter, platforms, *picks):
-    seeds = [p for p in dict.fromkeys(picks) if p]
-    if not seeds:
+    """picks: three boxes for you, then three for a friend."""
+    seeds, friend = ([p for p in dict.fromkeys(boxes) if p] for boxes in (picks[:3], picks[3:]))
+    if not seeds and not friend:
         return '_Pick one to three titles you liked._'
     from mini_imdb.recommend.playlist import best_watches
     try:
-        picks = best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter), platforms=platforms or None)
+        picks = best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter), platforms=platforms or None,
+                             friend_ids=friend, rec=recommender())
     except INDEX_ERRORS:
         return NO_INDEX
     return card_list(picks)
@@ -40,7 +42,8 @@ def playlist_md(hours, mood, platforms, *picks):
         return '_Pick one to three films you liked._'
     from mini_imdb.recommend.playlist import weekend_playlist
     try:
-        plan = weekend_playlist(seeds, hours=hours, platforms=platforms or None, mood=None if mood == 'any' else mood)
+        plan = weekend_playlist(seeds, hours=hours, platforms=platforms or None, mood=None if mood == 'any' else mood,
+                                rec=recommender())
     except INDEX_ERRORS:
         return NO_INDEX
     if not plan:
@@ -80,6 +83,8 @@ def acclaimed_tab(demo):
 
 def best_watches_tab():
     b_seeds = seed_picker('Titles you liked (1–3)')
+    with gr.Accordion('Movie night: add what a friend liked', open=False):
+        b_seeds += seed_picker('Titles your friend liked (1–3)')
     with gr.Row():
         b_type = gr.Radio(TYPES, value='All', label='Type')
         b_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
