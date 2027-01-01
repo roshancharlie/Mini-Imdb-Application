@@ -20,6 +20,7 @@ TOPIC_W, TITLE_W = 0.1, 0.2
 # not 6, for 0.7 points on the platform descriptions; 0.06 costs 6 points and buries little-known films
 KNOWN_W = 0.03
 KEYWORD_W = 0.1  # chosen on 1,000 platform descriptions; on 1,000 others, first place went from 32.8% to 35.3%
+DECADE_W = 0.06  # lowers other decades but keeps them, as people misremember: hiding them loses the title when the decade is wrong
 MAX_TOKENS = 512
 
 
@@ -70,15 +71,18 @@ def catalogue_ids(titles: pd.DataFrame, wikidata=ROOT / 'data' / 'wikidata.parqu
     return ids.where(ids.isin(load_catalog().id))
 
 
-def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = False, known: bool = True) -> pd.DataFrame:
+def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = False, known: bool = True,
+         decade: int | None = None) -> pd.DataFrame:
     """The k best titles for a description. kind: 'Movie' or 'TV Show'; streaming: only titles of the app's catalogue;
-    known: lean a little toward well-known titles."""
+    known: lean a little toward well-known titles; decade: lean toward titles released then, such as 1990."""
     titles, vectors = _index()
     if not text.strip():
         return titles.iloc[:0]
     score = vectors @ encode([ASK + text.strip()])[0] + KEYWORD_W * _keywords()(text)
     if known:
         score += KNOWN_W * titles.known.to_numpy(np.float32)
+    if decade:
+        score[(titles.year // 10 * 10 != decade).fillna(True).to_numpy(bool)] -= DECADE_W
     if kind:
         score[(titles.type != kind).to_numpy()] = -np.inf
     if streaming:

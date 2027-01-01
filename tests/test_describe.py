@@ -24,6 +24,16 @@ def test_find_ranks_and_filters(small):
     assert describe.find('  ').empty
 
 
+def test_a_decade_leans_but_never_hides(small, monkeypatch):
+    monkeypatch.setattr(describe, 'DECADE_W', 0.2)  # the vectors are 0.1 apart
+    assert describe.find('a robot', known=False, decade=2000).title.tolist() == ['Robo', 'Robo Show', 'Goal']  # Goal has no year
+    titles, vectors = describe._index()
+    monkeypatch.setattr(describe, '_index', lambda: (titles.assign(year=pd.array([1999, None, 2005], 'Int64')), vectors))
+    assert describe.find('a robot', known=False, decade=2000).title.tolist() == ['Robo Show', 'Robo', 'Goal']
+    assert '**1. Robo Show**' in tab.describe_md('a robot', 'All', False, False, '2000s')
+    assert '**1. Robo**' in tab.describe_md('a robot', 'All', False, False, 'Any')
+
+
 def test_keywords_lift_the_title_that_uses_the_word(small, monkeypatch, tmp_path):
     keywords.build(pd.Series(['a robot in Galway', 'a robot and a robot', 'a robot visits Galway and the long road home', 'the road']), tmp_path / 'k.npz')
     score = keywords.load(tmp_path / 'k.npz')
