@@ -13,6 +13,7 @@ _NOT_GENRES = {'international', 'independent', 'special interest', 'british', 's
                'arthouse', 'classic', 'cult', 'classic & cult'}  # say where or what kind, not what the film is about
 _MIN_FILM, _MAX_FILM = 60, 240  # shorts and marathon cuts make a poor film night
 _POOL, _BEAM, _REPEAT_PENALTY = 60, 200, 0.3
+_DIVERSITY = 0.1  # best watches: more varied and a little more accurate for two or more seeds, level for one (README)
 
 
 def _name(title):
@@ -21,7 +22,7 @@ def _name(title):
 
 
 def _scores(cat, seed_ids, rec, quality, friend_ids=()):
-    """(score, quality) per catalogue row, plus reason(row). No known seeds: quality alone.
+    """(score, quality) per catalogue row, reason(row) and the recommender (None without known seeds: quality alone).
     A friend counts as much as the first person, however many titles each picked."""
     if quality is None:
         from mini_imdb.recommend.quality import quality_scores
@@ -31,7 +32,7 @@ def _scores(cat, seed_ids, rec, quality, friend_ids=()):
     people = [[s for s in dict.fromkeys(ids) if s in title] for ids in (seed_ids, friend_ids)]
     people = [seeds for seeds in people if seeds]
     if not people:
-        return q, q, lambda i: 'highly rated pick'
+        return q, q, lambda i: 'highly rated pick', None
     if rec is None:
         from mini_imdb.recommend.similar import Recommender
         rec = Recommender.load()
@@ -43,7 +44,7 @@ def _scores(cat, seed_ids, rec, quality, friend_ids=()):
         closest = [title[seeds[scores[:, i].argmax()]] for seeds, scores in zip(people, per_seed)]
         return f"close to {' and '.join(dict.fromkeys(closest))}"
 
-    return rel * q, q, reason
+    return rel * q, q, reason, rec
 
 
 def _allowed(cat, seed_ids, types, platforms):
@@ -71,11 +72,11 @@ def _top(cat, score, ok, k):
 
 def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, rec=None, quality=None,
                  votes=None, friend_ids=()) -> list[tuple[str, float, str]]:
-    """Top k (id, score, reason).
+    """Up to k (id, score, reason), best first but spread out.
     hidden_gems discounts high vote counts (default: data/ratings.parquet); a title without a count is treated as popular, and without a ratings file the flag does nothing.
     friend_ids: a second person's titles, for a movie night."""
     cat = load_catalog()
-    score, _, reason = _scores(cat, seed_ids, rec, quality, friend_ids)
+    score, _, reason, rec = _scores(cat, seed_ids, rec, quality, friend_ids)
     if hidden_gems:
         path = ROOT / 'data' / 'ratings.parquet'
         if votes is None and path.exists():
@@ -83,8 +84,10 @@ def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, 
         if votes is not None:
             popularity = votes.rank(pct=True).reindex(cat.id).fillna(1).to_numpy()
             score = score * (1 - 0.8 * popularity)
-    rows = _top(cat, score, _allowed(cat, [*seed_ids, *friend_ids], types, platforms), k)
-    return [(cat.id.iat[i], float(score[i]), reason(i)) for i in rows]
+    rows = _top(cat, score, _allowed(cat, [*seed_ids, *friend_ids], types, platforms), max(_POOL, k))
+    if rec is not None and rows:
+        rows = [rows[n] for n in rec.rerank(rows, score[rows], k, _DIVERSITY)]
+    return [(cat.id.iat[i], float(score[i]), reason(i)) for i in rows[:k]]
 
 
 def _pick(pool, score, minutes, genres, budget):
@@ -122,7 +125,7 @@ def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality
     if mood not in (None, 'light', 'tense', 'dark', 'uplifting'):
         raise ValueError(f'unknown mood: {mood!r}')
     cat = load_catalog()
-    score, q, reason = _scores(cat, seed_ids, rec, quality)
+    score, q, reason, _ = _scores(cat, seed_ids, rec, quality)
     if moods is None:
         from mini_imdb.reviews.mood import mood_scores
         moods = mood_scores(cat)

@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from mini_imdb.recommend import playlist
+from mini_imdb.recommend.diversify import diversify
 
 GENRES = ['drama', 'drama', 'drama', 'drama', 'comedy', 'thriller', 'romance', 'horror']
 N = 40
@@ -24,6 +25,10 @@ class Rec:
     def profile_scores(self, seed_ids):
         rows = [int(s[1:]) for s in seed_ids]
         return np.array([max(1 / (1 + abs(i - r) / 10) for r in rows) for i in range(N)])
+
+    def rerank(self, pool, score, k, diversity):
+        genre = np.array([[g in gs for g in set(GENRES)] for gs in CAT.genres], float)
+        return diversify(genre[pool], score, k, 'dpp', diversity)
 
 
 @pytest.fixture(autouse=True)
@@ -65,12 +70,21 @@ def test_playlist_fills_the_budget_and_honours_filters():
 def test_best_watches():
     out = best(k=5)
     assert len(out) == 5 and not {i for i, _, _ in out} & set(SEEDS)
-    assert [s for _, s, _ in out] == sorted((s for _, s, _ in out), reverse=True)
+    assert out[0][1] == max(s for _, s, _ in out)
     assert all(r in ('close to Title 36', 'close to Title 38') for *_, r in out)
     assert all(int(i[1:]) % 10 == 9 for i, _, _ in best(types=['TV Show']))
     assert all(int(i[1:]) % 2 == 0 for i, _, _ in best(platforms=['Disney+']))
     assert best(platforms=['Prime Video']) == []
     assert playlist.best_watches([], quality=QUALITY, k=1)[0][0] == 't39'
+
+
+def test_best_watches_spreads_genres(monkeypatch):
+    def genres():
+        return CAT.set_index('id').genres[[i for i, _, _ in best(k=5)]].str[0].nunique()
+
+    spread = genres()
+    monkeypatch.setattr(playlist, '_DIVERSITY', 0)
+    assert spread > genres()
 
 
 def test_movie_night_counts_both_people_equally():
