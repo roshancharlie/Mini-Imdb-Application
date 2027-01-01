@@ -1,10 +1,11 @@
 """Cached data loaders and the pieces several tabs share."""
 from functools import lru_cache
+from importlib import import_module
 
 import gradio as gr
 import pandas as pd
 
-from mini_imdb.data.catalog import load_catalog
+from mini_imdb.data.catalog import load_catalog, once
 
 
 PLATFORMS = ['Netflix', 'Prime Video', 'Disney+']
@@ -12,6 +13,10 @@ TYPES = ['All', 'Movie', 'TV Show']
 MISSING = '⚠️ {what} is not built yet. Run `{cmd}` (see README).'
 NO_INDEX = '⚠️ The recommender index is missing or out of date. Run `python scripts/build_index.py` (see README).'
 INDEX_ERRORS = (ImportError, FileNotFoundError, RuntimeError)  # Recommender.load() raises RuntimeError when out of date
+# what a tab's first use would otherwise wait for
+SLOW_LOADS = ('ui.common.search_index', 'ui.common.ratings', 'ui.common.recommender', 'recommend.similar._load_quality',
+              'data.people._catalogue', 'data.people._starring', 'reviews.sentiment._model',
+              'search.describe._index', 'search.describe._keywords', 'search.describe._model')
 
 
 @lru_cache(maxsize=1)
@@ -19,13 +24,13 @@ def catalog() -> pd.DataFrame:
     return load_catalog().set_index('id', drop=False)
 
 
-@lru_cache(maxsize=1)
+@once
 def search_index():
     from mini_imdb.search.autocomplete import TitleIndex
     return TitleIndex()
 
 
-@lru_cache(maxsize=1)
+@once
 def recommender():
     from mini_imdb.recommend.similar import Recommender
     return Recommender.load()
@@ -38,6 +43,15 @@ def ratings() -> pd.DataFrame:
         return load_ratings().set_index('id')
     except (ImportError, FileNotFoundError):
         return pd.DataFrame(columns=['imdb_rating', 'num_votes'])
+
+
+def warm_up():
+    for path in SLOW_LOADS:
+        module, name = path.rsplit('.', 1)
+        try:
+            getattr(import_module(f'mini_imdb.{module}'), name)()
+        except Exception:  # data and packages are optional; the tab that needs one reports it when used
+            pass
 
 
 def types_arg(t):

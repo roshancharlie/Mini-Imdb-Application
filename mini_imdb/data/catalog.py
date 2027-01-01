@@ -1,5 +1,6 @@
 """The catalogue: Netflix, Prime Video and Disney+ titles merged into one row per film or show."""
 import re
+import threading
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
@@ -24,6 +25,17 @@ _GENERIC = {'', 'shows', 'movies', 'tv'}
 # Prime Video's own test uploads, left in its title list ('Gamma smoke test', 'ACT 2 - Title after removing 1C')
 _TEST_TITLE = re.compile(r'\b1C\b|_test|test_|tombstonetest|^sslm|^movie10[xy]$|smoke test|qa test|curation testing|'
                          r'^projectun|validation check capi|multiple test \d|^testing title|^dmec and other$|^image test$', re.I)
+
+
+def once(load):
+    """lru_cache for a loader without arguments, where a second thread waits instead of loading it all again."""
+    cached, lock = lru_cache(maxsize=1)(load), threading.Lock()
+
+    def get():
+        with lock:
+            return cached()
+    get.cache_clear = cached.cache_clear
+    return get
 
 
 def _fold_latin_accents(t: str) -> str:

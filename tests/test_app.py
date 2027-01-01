@@ -192,3 +192,17 @@ def test_lists_share_one_loaded_recommender(monkeypatch):
     lists.playlist_md(5, 'any', [], i)
     common.recommender.cache_clear()
     assert used == ['rec', 'rec'] and loads == [1]
+
+
+def test_one_failed_load_does_not_stop_the_warm_up(monkeypatch, capsys):
+    from mini_imdb.ui import common
+    loaded = []
+
+    def missing():
+        raise FileNotFoundError('no data')
+
+    monkeypatch.setattr(common, 'SLOW_LOADS', ('ui.common.gone', 'no_such.module', 'ui.common.ratings'))
+    monkeypatch.setattr(common, 'gone', missing, raising=False)
+    monkeypatch.setattr(common, 'ratings', lambda: loaded.append(True))
+    common.warm_up()
+    assert loaded == [True] and capsys.readouterr() == ('', '')

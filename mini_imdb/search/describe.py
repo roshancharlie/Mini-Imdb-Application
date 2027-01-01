@@ -5,12 +5,10 @@ a little of its name, so that "underdogs" does not only find films called Underd
 right title came first for 33.7% and in the first ten for 52.3%; the story vector alone gave 29.3% and 47.7%.
 The keyword search catches names and places that a vector blurs.
 """
-from functools import lru_cache
-
 import numpy as np
 import pandas as pd
 
-from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.data.catalog import ROOT, load_catalog, once
 from mini_imdb.search import keywords
 
 FOLDER = ROOT / 'data' / 'describe'
@@ -24,7 +22,7 @@ DECADE_W = 0.06  # lowers other decades but keeps them, as people misremember: h
 MAX_TOKENS = 512
 
 
-@lru_cache(maxsize=1)
+@once
 def _model():
     import onnxruntime
     from tokenizers import Tokenizer
@@ -46,7 +44,7 @@ def encode(texts: list[str]) -> np.ndarray:
     return first / np.linalg.norm(first, axis=1, keepdims=True)
 
 
-@lru_cache(maxsize=1)
+@once
 def _index() -> tuple[pd.DataFrame, np.ndarray]:
     titles, vectors = pd.read_parquet(FOLDER / 'titles.parquet'), np.load(FOLDER / 'vectors.npy').astype(np.float32)
     return titles.assign(id=catalogue_ids(titles)), vectors
@@ -57,7 +55,7 @@ def build_keywords() -> None:
     keywords.build(titles.title + '. ' + titles.genres.map(' '.join) + '. ' + titles.summary.fillna(''), FOLDER / 'keywords.npz')
 
 
-@lru_cache(maxsize=1)
+@once
 def _keywords():
     return keywords.load(FOLDER / 'keywords.npz')
 
