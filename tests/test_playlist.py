@@ -102,7 +102,8 @@ def test_movie_night_counts_both_people_equally():
     scores = {i: s for i, s, _ in out}
     assert not set(scores) & {*yours, 't30'}
     assert scores['t3'] == pytest.approx(scores['t29'], rel=0.05)  # next to your three picks, next to their one
-    assert {r.split(' and ')[1] for *_, r in out} == {'Title 30'}
+    why = {i: r for i, _, r in out}
+    assert (why['t3'], why['t29'], why['t16']) == ('close to Title 2', 'close to Title 30', 'close to Title 2 and Title 30')
     assert night(yours, []) == night([], yours) == night(yours, yours) != out
 
 

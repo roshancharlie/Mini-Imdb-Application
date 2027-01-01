@@ -13,6 +13,7 @@ _NOT_GENRES = {'international', 'independent', 'special interest', 'british', 's
                'arthouse', 'classic', 'cult', 'classic & cult'}  # say where or what kind, not what the film is about
 _MIN_FILM, _MAX_FILM = 60, 240  # shorts and marathon cuts make a poor film night
 _POOL, _BEAM, _REPEAT_PENALTY = 60, 200, 0.3
+_FITS_BOTH = 0.75  # movie night: name both people's titles only if the weaker match is this close to the stronger
 _DIVERSITY = 0.1  # best watches: more varied and a little more accurate for two or more seeds, level for one (README)
 
 
@@ -37,11 +38,14 @@ def _scores(cat, seed_ids, rec, quality, friend_ids=()):
         from mini_imdb.recommend.similar import Recommender
         rec = Recommender.load()
     rels = [np.clip(np.nan_to_num(rec.profile_scores(seeds)), 0, None) for seeds in people]
-    rel = np.mean([r / (r.max() or 1) for r in rels], axis=0)
+    rels = [r / (r.max() or 1) for r in rels]
+    rel = np.mean(rels, axis=0)
     per_seed = [np.array([rec.profile_scores([s]) for s in seeds]) for seeds in people]
 
     def reason(i):
-        closest = [title[seeds[scores[:, i].argmax()]] for seeds, scores in zip(people, per_seed)]
+        best = max(r[i] for r in rels)
+        closest = [title[seeds[scores[:, i].argmax()]] for seeds, scores, r in zip(people, per_seed, rels)
+                   if r[i] >= _FITS_BOTH * best]
         return f"close to {' and '.join(dict.fromkeys(closest))}"
 
     return rel * q, q, reason, rec
