@@ -3,7 +3,7 @@
 # 🎬 Mini IMDb
 
 **Find what to watch next across Netflix, Prime Video and Disney+.**<br>
-Typo-proof search, recommendations that say why, and review analysis for 19,622 movies and shows.
+Typo-proof search, recommendations that say why, and what reviewers say, for 19,622 movies and shows.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Built with Gradio](https://img.shields.io/badge/built%20with-Gradio-F97316)](https://gradio.app)
@@ -87,13 +87,12 @@ for title_id, score, reason in rec.similar('inception-2010', k=5):
 
 | Tab | What it does |
 |---|---|
-| **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. **Cast and crew filmography** lists everything a director or actor of the title has made (from Wikidata). |
+| **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. Critics' scores quoted on Wikipedia are shown apart, as facts rather than opinions. **Cast and crew filmography** lists everything a director or actor of the title has made (from Wikidata). |
 | **Describe a film** | Type what it's about ("a rat who can cook helps a kitchen boy in Paris") and get matching titles from 200,767 films and shows, streaming or not. Say roughly when it came out to narrow it down. |
 | **People** | Search any actor or director and see their films and series across industries (Bollywood, South Indian, Hollywood, British and more), with filters for industry, type, role and what you can stream. |
 | **Critically acclaimed** | Top titles by IMDb weighted rating, ranked within movies or shows, with filters for genre, decade and platform, plus a **hidden gems** mode (great but little-known). |
 | **Best watches for you** | Pick 1–3 titles you liked and get 10 picks matched to them, with a hint of quality. Filter by type, by the services you have, or by hidden gems. For a movie night, add a friend's titles: both people count equally. Tick a pick you have already seen and the next best takes its place; your browser remembers it, and unticking brings it back. |
 | **Weekend playlist** | Pick films you liked and how many hours you have. The app fills the time with films ordered opener → main → closer, with a spread of genres and an optional mood. |
-| **Review analyzer** | Pick a movie or series (typos fine) to analyse its reviews, or paste your own. Each review gets positive or negative plus sentiment per aspect (acting, story, visuals, music, pacing). Rotten Tomatoes and Metacritic scores quoted on Wikipedia are shown apart, as facts rather than opinions. |
 
 The app needs no API key: critics' reviews and images come from Wikipedia.
 

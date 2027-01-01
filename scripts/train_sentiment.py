@@ -183,7 +183,7 @@ def train_variants(variants: dict, dev_sets, test: dict) -> tuple[dict, dict, di
         for C in (1, 4, 16):
             for alpha in ((0.1, 0.5, 1.5) if pool is not None and len(tune_gold) else (1,)):
                 m = fit(vec, tune_gold, pool, C, alpha)
-                # long and short text count equally: users paste both
+                # long and short text count equally: the app gets both
                 scores[C, alpha] = np.mean([m.score(vec.transform(d.text), d.label) for d in dev_sets])
         C, alpha = max(scores, key=scores.get)
         vec = vectorize(full_gold, pool)
