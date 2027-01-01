@@ -156,9 +156,25 @@ def test_missing_or_old_index_shows_the_command(monkeypatch, error):
     search._ranking.cache_clear()
     i = app.catalog().index[0]
     assert search.recs_page(i, 0.05, 'All', [])[0] == common.NO_INDEX
-    assert lists.best_watches_md(False, 'All', [], i) == common.NO_INDEX
-    assert lists.best_watches_md(False, 'All', [], None, None, None, i) == common.NO_INDEX  # only the friend picked
+    assert lists.best_watches_md([], False, 'All', [], i)[0] == common.NO_INDEX
+    only_friend = (None, None, None, i)
+    assert lists.best_watches_md([], False, 'All', [], *only_friend)[0] == common.NO_INDEX
     assert lists.playlist_md(5, 'any', [], i) == common.NO_INDEX
+
+
+def test_bad_stored_seen_titles_are_ignored(monkeypatch):
+    from mini_imdb.recommend import playlist
+    from mini_imdb.ui import lists
+
+    got = []
+    monkeypatch.setattr(playlist, 'best_watches', lambda *a, seen_ids, **kw: got.append(seen_ids) or [])
+    monkeypatch.setattr(lists, 'recommender', lambda: None)
+    i, j = app.catalog().index[:2]
+    for stored in (None, 'x', 5, {i: 1}, [1, None, ['x'], {}, 'nope']):
+        md, box = lists.best_watches_md(stored, False, 'All', [], i)
+        assert got.pop() == [] and box.choices == [] and not box.visible
+    box = lists.best_watches_md([j, 'nope', j], False, 'All', [], i)[1]
+    assert got == [[j]] and box.value == [j] and [v for _, v in box.choices] == [j] and box.visible
 
 
 def test_lists_share_one_loaded_recommender(monkeypatch):
@@ -172,7 +188,7 @@ def test_lists_share_one_loaded_recommender(monkeypatch):
         monkeypatch.setattr(playlist, name, lambda *a, rec=None, **kw: used.append(rec) or [])
     common.recommender.cache_clear()
     i = app.catalog().index[0]
-    lists.best_watches_md(False, 'All', [], i)
+    lists.best_watches_md([], False, 'All', [], i)
     lists.playlist_md(5, 'any', [], i)
     common.recommender.cache_clear()
     assert used == ['rec', 'rec'] and loads == [1]

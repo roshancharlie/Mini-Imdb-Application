@@ -55,14 +55,20 @@ def _scores(cat, seed_ids, rec, quality, friend_ids=()):
     return rel * q, q, reason, rec
 
 
-def _allowed(cat, seed_ids, types, platforms):
+def _allowed(cat, seed_ids, types, platforms, seen_ids=()):
     ok = np.ones(len(cat), bool)
     if types:
         ok &= cat.type.isin(types).to_numpy()
     if platforms:
         ok &= cat.platforms.map(lambda p: not set(p).isdisjoint(platforms)).to_numpy(bool)
-    seed_titles = {_name(t) for t in cat.title[cat.id.isin(seed_ids)]}
-    return ok & ~cat.title.map(_name).isin(seed_titles).to_numpy()
+    names = cat.title.map(_name)
+    ok &= ~names.isin(set(names[cat.id.isin(seed_ids)])).to_numpy()
+    if seen_ids:
+        # a seen film takes its other listings with it, but not a remake or a show that only shares the name
+        seen = cat.id.isin(seen_ids)
+        gone = {(n, t, y + d) for n, t, y in zip(names[seen], cat.type[seen], cat.year[seen]) for d in (-1, 0, 1)}
+        ok &= np.array([key not in gone for key in zip(names, cat.type, cat.year)])
+    return ok
 
 
 def _top(cat, score, ok, k):
@@ -79,10 +85,11 @@ def _top(cat, score, ok, k):
 
 
 def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, rec=None, quality=None,
-                 votes=None, friend_ids=()) -> list[tuple[str, float, str]]:
+                 votes=None, friend_ids=(), seen_ids=()) -> list[tuple[str, float, str]]:
     """Up to k (id, score, reason), best first but spread out.
     hidden_gems discounts high vote counts (default: data/ratings.parquet); a title without a count is treated as popular, and without a ratings file the flag does nothing.
-    friend_ids: a second person's titles, for a movie night."""
+    friend_ids: a second person's titles, for a movie night.
+    seen_ids: never picked, and unlike the seeds they do not affect scores or reasons."""
     cat = load_catalog()
     score, _, reason, rec = _scores(cat, seed_ids, rec, quality, friend_ids)
     if hidden_gems:
@@ -92,7 +99,7 @@ def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, 
         if votes is not None:
             popularity = votes.rank(pct=True).reindex(cat.id).fillna(1).to_numpy()
             score = score * (1 - 0.8 * popularity)
-    rows = _top(cat, score, _allowed(cat, [*seed_ids, *friend_ids], types, platforms), max(_POOL, k))
+    rows = _top(cat, score, _allowed(cat, [*seed_ids, *friend_ids], types, platforms, seen_ids), max(_POOL, k))
     if rec is not None and rows:
         rows = [rows[n] for n in rec.rerank(rows, score[rows], k, _DIVERSITY)]
     return [(cat.id.iat[i], float(score[i]), reason(i)) for i in rows[:k]]

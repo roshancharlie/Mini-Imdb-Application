@@ -22,18 +22,26 @@ def acclaimed_table(type_filter, genre, decade, platform, hidden):
     return df.drop(columns=['id']).round({'score': 3})
 
 
-def best_watches_md(hidden, type_filter, platforms, *picks):
-    """picks: three boxes for you, then three for a friend."""
+def best_watches_md(stored, hidden, type_filter, platforms, *picks):
+    """The picks and the 'already seen' box. picks: three boxes for you, then three for a friend."""
+    # stored comes from the person's browser: keep only ids the catalogue has
+    seen = [i for i in stored if isinstance(i, str) and i in catalog().index] if isinstance(stored, list) else []
+    seen = list(dict.fromkeys(seen))
     seeds, friend = ([p for p in dict.fromkeys(boxes) if p] for boxes in (picks[:3], picks[3:]))
+    shown = []
     if not seeds and not friend:
-        return '_Pick one to three titles you liked._'
-    from mini_imdb.recommend.playlist import best_watches
-    try:
-        picks = best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter), platforms=platforms or None,
-                             friend_ids=friend, rec=recommender())
-    except INDEX_ERRORS:
-        return NO_INDEX
-    return card_list(picks)
+        md = '_Pick one to three titles you liked._'
+    else:
+        from mini_imdb.recommend.playlist import best_watches
+        try:
+            shown = best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter),
+                                 platforms=platforms or None, friend_ids=friend, seen_ids=seen, rec=recommender())
+            md = card_list(shown)
+        except INDEX_ERRORS:
+            md = NO_INDEX
+    # seen titles stay listed, ticked, for undo; first, so a tick barely shifts the boxes after it
+    choices = [(f'{catalog().title[i]} ({catalog().year[i]})', i) for i in [*seen, *(p[0] for p in shown)]]
+    return md, gr.CheckboxGroup(choices=choices, value=seen, visible=bool(choices))
 
 
 def playlist_md(hours, mood, platforms, *picks):
@@ -90,8 +98,13 @@ def best_watches_tab():
         b_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
         b_hidden = gr.Checkbox(label='Hidden gems')
     b_out = gr.Markdown()
-    for c in (*b_seeds, b_type, b_plat, b_hidden):
-        c.change(best_watches_md, [b_hidden, b_type, b_plat, *b_seeds], b_out)
+    b_box = gr.CheckboxGroup(label='Already seen? Tick to swap it out, untick to bring it back', visible=False)
+    # fixed key and secret: the random defaults would lose the list when the app restarts
+    b_seen = gr.BrowserState([], storage_key='mini_imdb_seen', secret='mini_imdb_seen')
+    # wrapped, or Gradio spreads the ticked list over the outputs
+    b_box.input(None, b_box, b_seen, js='ids => [ids]')
+    for c in (*b_seeds, b_type, b_plat, b_hidden, b_seen):
+        c.change(best_watches_md, [b_seen, b_hidden, b_type, b_plat, *b_seeds], [b_out, b_box])
 
 
 def playlist_tab():

@@ -109,6 +109,23 @@ def test_best_watches():
     assert playlist.best_watches([], quality=QUALITY, k=1)[0][0] == 't39'
 
 
+def test_seen_titles_are_replaced_and_change_nothing_else(monkeypatch):
+    monkeypatch.setattr(playlist, '_POOL', 12)  # smaller than the catalogue, so replacements must come from beyond it
+    before = {i: (s, why) for i, s, why in best()}
+    seen = list(before)[:3]
+    after = {i: (s, why) for i, s, why in best(seen_ids=seen)}
+    assert len(after) == 10 and not set(after) & set(seen)
+    assert all(after[i] == before[i] for i in set(after) & set(before))
+    assert best(seen_ids=[]) == best()
+
+
+def test_seen_hides_other_listings_but_not_a_remake():
+    cat = pd.DataFrame({'id': list('abcd'), 'title': ['Up', 'Up (4K UHD)', 'Up', 'Up'],
+                        'year': [2009, 2010, 2021, 2009], 'type': ['Movie', 'Movie', 'Movie', 'TV Show'],
+                        'platforms': [['Netflix']] * 4})
+    assert playlist._allowed(cat, [], None, None, ['a']).tolist() == [False, False, True, True]
+
+
 def test_best_watches_spreads_genres(monkeypatch):
     def genres():
         return CAT.set_index('id').genres[[i for i, _, _ in best(k=5)]].str[0].nunique()
