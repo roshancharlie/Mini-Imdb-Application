@@ -20,22 +20,30 @@ def _name(title):
     return norm_title(_VARIANT.sub('', title)) or title
 
 
-def _scores(cat, seed_ids, rec, quality):
-    """(score, quality) per catalogue row, plus reason(row). No known seeds: quality alone."""
+def _scores(cat, seed_ids, rec, quality, friend_ids=()):
+    """(score, quality) per catalogue row, plus reason(row). No known seeds: quality alone.
+    A friend counts as much as the first person, however many titles each picked."""
     if quality is None:
         from mini_imdb.recommend.quality import quality_scores
         quality = quality_scores(cat)
     q = quality.reindex(cat.id).fillna(0).to_numpy(float)
     title = dict(zip(cat.id, cat.title))
-    seeds = [s for s in dict.fromkeys(seed_ids) if s in title]
-    if not seeds:
+    people = [[s for s in dict.fromkeys(ids) if s in title] for ids in (seed_ids, friend_ids)]
+    people = [seeds for seeds in people if seeds]
+    if not people:
         return q, q, lambda i: 'highly rated pick'
     if rec is None:
         from mini_imdb.recommend.similar import Recommender
         rec = Recommender.load()
-    rel = np.clip(np.nan_to_num(rec.profile_scores(seeds)), 0, None)
-    per_seed = np.array([rec.profile_scores([s]) for s in seeds])
-    return rel / (rel.max() or 1) * q, q, lambda i: f'close to {title[seeds[per_seed[:, i].argmax()]]}'
+    rels = [np.clip(np.nan_to_num(rec.profile_scores(seeds)), 0, None) for seeds in people]
+    rel = np.mean([r / (r.max() or 1) for r in rels], axis=0)
+    per_seed = [np.array([rec.profile_scores([s]) for s in seeds]) for seeds in people]
+
+    def reason(i):
+        closest = [title[seeds[scores[:, i].argmax()]] for seeds, scores in zip(people, per_seed)]
+        return f"close to {' and '.join(dict.fromkeys(closest))}"
+
+    return rel * q, q, reason
 
 
 def _allowed(cat, seed_ids, types, platforms):
@@ -62,11 +70,12 @@ def _top(cat, score, ok, k):
 
 
 def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, rec=None, quality=None,
-                 votes=None) -> list[tuple[str, float, str]]:
-    """Top k (id, score, reason). hidden_gems discounts high vote counts (default: data/ratings.parquet);
-    a title without a count is treated as popular, and without a ratings file the flag does nothing."""
+                 votes=None, friend_ids=()) -> list[tuple[str, float, str]]:
+    """Top k (id, score, reason).
+    hidden_gems discounts high vote counts (default: data/ratings.parquet); a title without a count is treated as popular, and without a ratings file the flag does nothing.
+    friend_ids: a second person's titles, for a movie night."""
     cat = load_catalog()
-    score, _, reason = _scores(cat, seed_ids, rec, quality)
+    score, _, reason = _scores(cat, seed_ids, rec, quality, friend_ids)
     if hidden_gems:
         path = ROOT / 'data' / 'ratings.parquet'
         if votes is None and path.exists():
@@ -74,7 +83,7 @@ def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, 
         if votes is not None:
             popularity = votes.rank(pct=True).reindex(cat.id).fillna(1).to_numpy()
             score = score * (1 - 0.8 * popularity)
-    rows = _top(cat, score, _allowed(cat, seed_ids, types, platforms), k)
+    rows = _top(cat, score, _allowed(cat, [*seed_ids, *friend_ids], types, platforms), k)
     return [(cat.id.iat[i], float(score[i]), reason(i)) for i in rows]
 
 

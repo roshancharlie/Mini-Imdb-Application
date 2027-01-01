@@ -73,6 +73,25 @@ def test_best_watches():
     assert playlist.best_watches([], quality=QUALITY, k=1)[0][0] == 't39'
 
 
+def test_movie_night_counts_both_people_equally():
+    yours = ['t0', 't1', 't2']
+    flat = pd.Series(1.0, index=CAT.id)
+
+    class MeanRec(Rec):  # averages the seeds, as the real one does, so pooling everyone's picks would fail here
+        def profile_scores(self, seed_ids):
+            return np.mean([super(MeanRec, self).profile_scores([s]) for s in seed_ids], axis=0)
+
+    def night(a, b):
+        return playlist.best_watches(a, k=N, rec=MeanRec(), quality=flat, friend_ids=b)
+
+    out = night(yours, ['t30'])
+    scores = {i: s for i, s, _ in out}
+    assert not set(scores) & {*yours, 't30'}
+    assert scores['t3'] == pytest.approx(scores['t29'], rel=0.05)  # next to your three picks, next to their one
+    assert {r.split(' and ')[1] for *_, r in out} == {'Title 30'}
+    assert night(yours, []) == night([], yours) == night(yours, yours) != out
+
+
 def test_hidden_gems_prefers_fewer_votes():
     votes = pd.Series(1000, index=CAT.id)
     votes['t34'] = 1

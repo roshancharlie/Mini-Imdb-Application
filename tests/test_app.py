@@ -157,4 +157,5 @@ def test_missing_or_old_index_shows_the_command(monkeypatch, error):
     i = app.catalog().index[0]
     assert search.recs_page(i, 0.05, 'All', [])[0] == common.NO_INDEX
     assert lists.best_watches_md(False, 'All', [], i) == common.NO_INDEX
+    assert lists.best_watches_md(False, 'All', [], None, None, None, i) == common.NO_INDEX  # only the friend picked
     assert lists.playlist_md(5, 'any', [], i) == common.NO_INDEX
