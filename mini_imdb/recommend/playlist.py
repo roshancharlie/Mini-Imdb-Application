@@ -3,6 +3,8 @@
 A score is similarity to the seed titles times quality. The playlist is a knapsack over minutes (beam search)
 that maximises score x minutes, discounting films whose genres repeat, then orders the night as an arc.
 """
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -11,6 +13,8 @@ from mini_imdb.recommend.similar import _VARIANT
 
 _NOT_GENRES = {'international', 'independent', 'special interest', 'british', 'spanish-language', 'korean',
                'arthouse', 'classic', 'cult', 'classic & cult'}  # say where or what kind, not what the film is about
+_PART = re.compile(r'(\s+(part\s+|chapter\s+|vol(ume)?\.?\s+)?(\d{1,2}|[ivx]{1,4}))?'
+                   r'(\s*:.*|\s+[-–]\s.*)?\s*$', re.I)  # " 4: The Finale"
 _MIN_FILM, _MAX_FILM = 60, 240  # shorts and marathon cuts make a poor film night
 _POOL, _BEAM, _REPEAT_PENALTY = 60, 200, 0.3
 _FITS_BOTH = 0.75  # movie night: name both people's titles only if the weaker match is this close to the stronger
@@ -122,6 +126,18 @@ def _arc(rows, score, light, uplift):
     return order + ([(closer, 'closer')] if closer is not None else [])
 
 
+def _series_in_order(plan, cat, series):
+    """Films of one series swap places so that the earlier comes first (same year: by title). Without a known series,
+    the title decides (Ip Man 2, Ip Man 3); grouping two unrelated films that way only puts them by year."""
+    rows = [i for i, _ in plan]
+    keys = [series[i] or _name(_PART.sub('', _VARIANT.sub('', cat.title.iat[i]))) for i in rows]
+    for key in set(keys):
+        at = [n for n, k in enumerate(keys) if k == key]
+        for n, i in zip(at, sorted((rows[n] for n in at), key=lambda i: (cat.year.iat[i], cat.title.iat[i]))):
+            rows[n] = i
+    return [(i, slot) for i, (_, slot) in zip(rows, plan)]
+
+
 def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality=0.5, rec=None, quality=None,
                      moods=None) -> list[dict]:
     """Films within `hours`, in viewing order, or []. mood: None, 'light', 'tense', 'dark' or 'uplifting'.
@@ -129,7 +145,7 @@ def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality
     if mood not in (None, 'light', 'tense', 'dark', 'uplifting'):
         raise ValueError(f'unknown mood: {mood!r}')
     cat = load_catalog()
-    score, q, reason, _ = _scores(cat, seed_ids, rec, quality)
+    score, q, reason, rec = _scores(cat, seed_ids, rec, quality)
     if moods is None:
         from mini_imdb.reviews.mood import mood_scores
         moods = mood_scores(cat)
@@ -147,7 +163,8 @@ def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality
     rows = _pick(pool, fit, minutes, genres, budget)
 
     out = []
-    for i, slot in _arc(rows, fit, moods.light.to_numpy(), moods.uplifting.to_numpy()):
+    night = _arc(rows, fit, moods.light.to_numpy(), moods.uplifting.to_numpy())
+    for i, slot in _series_in_order(night, cat, rec.series if rec else [None] * len(cat)):
         why = [reason(i), ', '.join(sorted(genres[i])), f'{mood} mood' if mood else '']
         out.append({'id': cat.id.iat[i], 'title': cat.title.iat[i], 'minutes': int(minutes[i]), 'slot': slot,
                     'why': '; '.join(w for w in why if w)})

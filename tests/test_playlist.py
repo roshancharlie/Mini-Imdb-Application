@@ -10,6 +10,7 @@ N = 40
 CAT = pd.DataFrame({
     'id': [f't{i}' for i in range(N)],
     'title': [f'Title {i}' for i in range(N)],
+    'year': 2000,
     'type': ['TV Show' if i % 10 == 9 else 'Movie' for i in range(N)],
     'genres': [[GENRES[i % 8]] for i in range(N)],
     'duration_min': [np.nan if i % 10 == 9 else 80 + (i * 13) % 70 for i in range(N)],
@@ -22,6 +23,8 @@ SEEDS = ['t36', 't38']
 
 
 class Rec:
+    series = [None] * N
+
     def profile_scores(self, seed_ids):
         rows = [int(s[1:]) for s in seed_ids]
         return np.array([max(1 / (1 + abs(i - r) / 10) for r in rows) for i in range(N)])
@@ -65,6 +68,34 @@ def test_playlist_fills_the_budget_and_honours_filters():
     assert plan(hours=0.5) == [] and plan(min_quality=1.0) == []
     with pytest.raises(ValueError):
         plan(mood='sleepy')
+
+
+def test_playlist_keeps_a_series_in_order(monkeypatch):
+    def night(cat):
+        monkeypatch.setattr(playlist, 'load_catalog', lambda: cat)
+        return [(d['id'], d['slot']) for d in plan(hours=10)]
+
+    unrelated = CAT.assign(title=[f'{i} Title' for i in range(N)])
+    ids, slots = zip(*night(unrelated))
+    newest_first = CAT.id.map({i: 2020 - n for n, i in enumerate(ids)}).fillna(2000)
+    assert night(unrelated.assign(year=newest_first)) == list(zip(ids, slots))  # no series: the night stays as it was
+    assert night(CAT.assign(year=newest_first)) == list(zip(ids[::-1], slots))  # 'Title 3', 'Title 12': one series
+    monkeypatch.setattr(Rec, 'series', ['Q1' if i in (ids[0], ids[-1]) else None for i in CAT.id])
+    swapped = (ids[-1], *ids[1:-1], ids[0])
+    assert night(unrelated.assign(year=newest_first)) == list(zip(swapped, slots))  # known series: only its films move
+
+
+def test_same_year_parts_play_by_title():
+    cat = pd.DataFrame({'title': ['Saga Part 2', 'Other', 'Saga Part 1'], 'year': [2003, 2001, 2003]})
+    night = [(0, 'opener'), (1, 'main'), (2, 'closer')]
+    assert playlist._series_in_order(night, cat, [None] * 3) == [(2, 'opener'), (1, 'main'), (0, 'closer')]
+
+
+@pytest.mark.parametrize('title, name', [
+    ('Ip Man 4: The Finale', 'ip man'), ('Rocky IV', 'rocky'), ('Ip Man 2 (4K UHD)', 'ip man'),
+    ('The Godfather Part II', 'the godfather'), ('Vivo', 'vivo'), ('1917', '1917')])
+def test_series_name_from_a_title(title, name):
+    assert playlist._name(playlist._PART.sub('', playlist._VARIANT.sub('', title))) == name
 
 
 def test_best_watches():
