@@ -8,19 +8,12 @@ The keyword search catches names and places that a vector blurs.
 import numpy as np
 import pandas as pd
 
-from mini_imdb.data.catalog import ROOT, load_catalog, once
+from mini_imdb.config import (ASK, COUNTRY_W, DECADE_W, DESCRIBE as FOLDER, KEYWORD_W, KNOWN_W, MAX_TOKENS, RATINGS,
+                              WIKIDATA)
+from mini_imdb.data.catalog import load_catalog, once
 from mini_imdb.search import keywords
 
-FOLDER = ROOT / 'data' / 'describe'
-ASK = 'Represent this sentence for searching relevant passages: '  # how BGE expects a query to start
-TOPIC_W, TITLE_W = 0.1, 0.2
-# per tenfold longer Wikipedia article. 11 of 15 everyday descriptions of famous films then find theirs in the first ten,
-# not 6, for 0.7 points on the platform descriptions; 0.06 costs 6 points and buries little-known films
-KNOWN_W = 0.03
-KEYWORD_W = 0.1  # chosen on 1,000 platform descriptions; on 1,000 others, first place went from 32.8% to 35.3%
-DECADE_W = 0.06  # lowers other decades but keeps them, as people misremember: hiding them loses the title when the decade is wrong
-UNSURE_GAP = 0.04  # 1st to 10th score; below it, 19% of platform descriptions (whole or 10 words) hit the ten, else 53%
-MAX_TOKENS = 512
+OTHER = 'Other'  # any country too rare for the menu
 
 
 @once
@@ -51,6 +44,29 @@ def _index() -> tuple[pd.DataFrame, np.ndarray]:
     return titles.assign(id=catalogue_ids(titles)), vectors
 
 
+def country_menu() -> list[str]:
+    """Most common first; [] without data/describe/countries.parquet."""
+    try:
+        names = pd.read_parquet(FOLDER / 'countries.parquet', columns=['country']).country.unique().tolist()
+    except (ImportError, OSError):
+        return []
+    return [n for n in names if n != OTHER]
+
+
+@once
+def _countries() -> dict[str, np.ndarray]:
+    """{country: the titles known to be made only elsewhere}. A title without a known country is in none of them."""
+    ids = _index()[0].wikidata_id
+    made = pd.read_parquet(FOLDER / 'countries.parquet').merge(
+        pd.DataFrame({'wikidata_id': ids.to_numpy(), 'row': np.arange(len(ids))}), on='wikidata_id')
+    known = np.isin(np.arange(len(ids)), made.row)
+    elsewhere = {}
+    for name, rows in made.groupby('country', observed=False).row:
+        elsewhere[name] = known.copy()
+        elsewhere[name][rows] = False
+    return elsewhere
+
+
 def build_keywords() -> None:
     titles = pd.read_parquet(FOLDER / 'titles.parquet', columns=['title', 'genres', 'summary'])
     keywords.build(titles.title + '. ' + titles.genres.map(' '.join) + '. ' + titles.summary.fillna(''), FOLDER / 'keywords.npz')
@@ -61,19 +77,26 @@ def _keywords():
     return keywords.load(FOLDER / 'keywords.npz')
 
 
-def catalogue_ids(titles: pd.DataFrame, wikidata=ROOT / 'data' / 'wikidata.parquet') -> pd.Series:
-    """The app's id of each title that streams. data/wikidata.parquet, if built, adds the Disney+ ones the download leaves out."""
+def catalogue_ids(titles: pd.DataFrame, wikidata=WIKIDATA, imdb=FOLDER / 'imdb.parquet',
+                  ratings=RATINGS) -> pd.Series:
+    """The app's id of each title that streams. data/wikidata.parquet, if built, adds the Disney+ ones the download leaves
+    out, and the ratings file those that share an IMDb id ('Rogue One' is 'Rogue One: A Star Wars Story')."""
     ids = titles.streaming_id
     if wikidata.exists():
         w = pd.read_parquet(wikidata, columns=['id', 'wikidata_id']).drop_duplicates('wikidata_id').set_index('wikidata_id').id
         ids = ids.fillna(titles.wikidata_id.map(w))
+    if imdb.exists() and ratings.exists():
+        same = pd.read_parquet(imdb).merge(pd.read_parquet(ratings, columns=['id', 'imdb_id']), on='imdb_id')
+        same = same[~same.id.isin(ids)].drop_duplicates('wikidata_id').set_index('wikidata_id').id
+        ids = ids.fillna(titles.wikidata_id.map(same))
     return ids.where(ids.isin(load_catalog().id))
 
 
 def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = False, known: bool = True,
-         decade: int | None = None) -> pd.DataFrame:
+         decade: int | None = None, country: str | None = None) -> pd.DataFrame:
     """The k best titles for a description, with their score. kind: 'Movie' or 'TV Show'; streaming: only titles of the
-    app's catalogue; known: lean a little toward well-known titles; decade: lean toward titles of that one, like 1990."""
+    app's catalogue; known: lean a little toward well-known titles; decade: lean toward titles of that one, like 1990;
+    country: lean toward titles made there, one of country_menu()."""
     titles, vectors = _index()
     if not text.strip():
         return titles.iloc[:0]
@@ -82,6 +105,8 @@ def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = Fals
         score += KNOWN_W * titles.known.to_numpy(np.float32)
     if decade:
         score[(titles.year // 10 * 10 != decade).fillna(True).to_numpy(bool)] -= DECADE_W
+    if country:
+        score[_countries()[country]] -= COUNTRY_W
     if kind:
         score[(titles.type != kind).to_numpy()] = -np.inf
     if streaming:

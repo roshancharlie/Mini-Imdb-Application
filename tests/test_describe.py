@@ -4,6 +4,7 @@ import pytest
 
 from mini_imdb.search import describe, keywords
 from mini_imdb.ui import describe as tab
+from scripts.download_describe import country_table
 
 
 @pytest.fixture
@@ -32,6 +33,32 @@ def test_a_decade_leans_but_never_hides(small, monkeypatch):
     assert describe.find('a robot', known=False, decade=2000).title.tolist() == ['Robo Show', 'Robo', 'Goal']
     assert '**1. Robo Show**' in tab.describe_md('a robot', 'All', False, False, '2000s')
     assert '**1. Robo**' in tab.describe_md('a robot', 'All', False, False, 'Any')
+
+
+def test_a_shared_imdb_id_links_a_title_listed_under_another_name(tmp_path):
+    a, b = describe.load_catalog().id[:2]
+    paths = [tmp_path / f'{n}.parquet' for n in ('wikidata', 'imdb', 'ratings')]
+    pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3'], 'imdb_id': ['tt1', 'tt2', 'tt3']}).to_parquet(paths[1])
+    pd.DataFrame({'id': [a, b], 'imdb_id': ['tt1', 'tt2']}).to_parquet(paths[2])
+    titles = pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3', 'Q4'], 'streaming_id': [None, None, None, b]})
+    ids = describe.catalogue_ids(titles, *paths)
+    assert ids.tolist()[::3] == [a, b] and ids[1:3].isna().all()  # Q2's listing already belongs to Q4
+
+
+def test_a_country_leans_but_never_hides(small, monkeypatch, tmp_path):
+    titles, vectors = describe._index()
+    monkeypatch.setattr(describe, '_index', lambda: (titles.assign(wikidata_id=['Q1', 'Q2', 'Q3']), vectors))
+    monkeypatch.setattr(describe, 'FOLDER', tmp_path)
+    assert describe.country_menu() == []
+    made = pd.DataFrame({'wikidata_id': ['Q1', 'Q9', 'Q9', 'Q8'], 'countries': [['West Germany'], ['India', 'Peru'], ['India'], ['India']]})
+    country_table(made, menu=2).to_parquet(tmp_path / 'countries.parquet')
+    assert describe.country_menu() == ['India', 'Germany']  # Peru is too rare
+    monkeypatch.setattr(describe, 'COUNTRY_W', 0.2)  # the vectors are 0.1 apart
+    describe._countries.cache_clear()
+    for country, first in (('India', 'Robo Show'), ('Germany', 'Robo')):  # nobody knows where Robo Show was made
+        assert describe.find('a robot', known=False, country=country).title.tolist()[0] == first
+    assert '**1. Robo Show**' in tab.describe_md('a robot', 'All', False, False, country='India')
+    describe._countries.cache_clear()
 
 
 def test_keywords_lift_the_title_that_uses_the_word(small, monkeypatch, tmp_path):
