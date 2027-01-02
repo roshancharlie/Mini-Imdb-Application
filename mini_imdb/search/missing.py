@@ -12,7 +12,8 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from mini_imdb.config import FUZZY_LEN, FUZZY_TITLES, MAX_CHARS, MIN_LEN, MISSING_YEAR_W as YEAR_W, TYPING_KNOWN
+from mini_imdb.config import (FUZZY_LEN, FUZZY_TITLES, MAX_CHARS, MIN_LEN, MISSING_YEAR_W as YEAR_W, TYPING_KNOWN, YEAR_DECAY,
+                              YEAR_W as LIKED_YEAR_W)
 from mini_imdb.data.catalog import load_catalog, once
 from mini_imdb.recommend.playlist import _PART, ADULTS, KIDS, _name, known_ratings
 from mini_imdb.recommend.similar import _VARIANT, _quality
@@ -188,6 +189,27 @@ def scores(row: int) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     quality = _quality()  # None without data/ratings.parquet
     q = 1 if quality is None else quality.reindex(cat.index).fillna(quality.median()).to_numpy()
     return cat, (story + YEAR_W * year) * q, _suitable(title, cat)
+
+
+@lru_cache(maxsize=32)
+def liked(wikidata_id: str) -> tuple[str, np.ndarray] | None:
+    """(name, score of every catalogue row) for someone who liked a title outside the catalogue; None if unknown."""
+    try:
+        titles, vectors = describe._index()
+    except (ImportError, OSError):
+        return None
+    found = np.flatnonzero((titles.wikidata_id == wikidata_id).to_numpy(bool))
+    if not len(found):
+        return None
+    title, own = titles.iloc[found[0]], vectors[found[0]]
+    linked, v, _, _ = _linked()
+    story = v @ (own / max(np.linalg.norm(own), 1e-9))
+    cat = load_catalog()
+    # a catalogue row without a story vector counts as average
+    score = pd.Series(story - story.mean(), index=linked.index).reindex(cat.id).fillna(0).to_numpy()
+    if pd.notna(title.year):
+        score = score + LIKED_YEAR_W * np.exp(-np.abs(cat.year.to_numpy(float) - title.year) / YEAR_DECAY)
+    return title.title, score
 
 
 def _suitable(title, cat) -> np.ndarray:

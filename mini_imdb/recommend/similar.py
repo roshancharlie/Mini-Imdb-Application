@@ -9,10 +9,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.sparse import csr_matrix, load_npz
+from scipy.sparse import csc_matrix, csr_matrix, load_npz
 from sklearn.preprocessing import normalize
 
-from mini_imdb.config import (EMB_W, INDEX, LANG_W, SERIES_W, SIMILAR_DIVERSITY as DIVERSITY,
+from mini_imdb.config import (ALSO_LIKED, EMB_W, INDEX, LANG_W, LIKED_W, SERIES_W, SIMILAR_DIVERSITY as DIVERSITY,
                               SIMILAR_POOL as POOL, STRATEGY, TITLE_EXTRAS, TOPIC_W, WIKIDATA, YEAR_DECAY, YEAR_W)
 from mini_imdb.data.catalog import load_catalog, norm_title
 from mini_imdb.recommend.diversify import diversify
@@ -29,7 +29,8 @@ _VARIANT = re.compile(r'[\(\[][^\)\]]*(4k|uhd|tamil|telugu|hindi|malayalam|kanna
 class Recommender:
     def __init__(self, cat, counts: csr_matrix, emb: np.ndarray, emb_w=EMB_W, year_w=YEAR_W,
                  year_decay=YEAR_DECAY, langs=None, lang_w=LANG_W,
-                 topics: np.ndarray | None = None, topic_w=TOPIC_W, series=None, series_w=SERIES_W):
+                 topics: np.ndarray | None = None, topic_w=TOPIC_W, series=None, series_w=SERIES_W,
+                 liked: csc_matrix | None = None, liked_w=LIKED_W):
         self.cat = cat
         self.langs = np.array([None] * len(cat) if langs is None else langs, dtype=object)
         self.lang_code = pd.factorize(self.langs)[0]  # -1 = unknown; far faster to compare than the names
@@ -38,6 +39,7 @@ class Recommender:
         self.topic_w = topic_w
         self.series = [None] * len(cat) if series is None else series
         self.series_code, self.series_w = pd.factorize(np.array(self.series, dtype=object))[0], series_w  # -1 = none
+        self.liked, self.liked_w = liked, liked_w
         self.counts = normalize(counts.astype(np.float32))
         self.emb = normalize(emb.astype(np.float32))
         self.emb_w, self.year_w, self.year_decay = emb_w, year_w, year_decay
@@ -54,7 +56,8 @@ class Recommender:
         if json.loads((d / 'ids.json').read_text()) != cat.id.tolist():
             raise RuntimeError('data/index is out of date: run python scripts/build_index.py')
         return cls(cat, load_npz(d / 'counts.npz'), np.load(d / 'bge.npy'), langs=original_languages(cat),
-                   topics=np.load(d / 'topics.npy') if (d / 'topics.npy').exists() else None, series=series_ids(cat))
+                   topics=np.load(d / 'topics.npy') if (d / 'topics.npy').exists() else None, series=series_ids(cat),
+                   liked=also_liked(cat))
 
     def content(self, rows, cols=slice(None)) -> np.ndarray:
         """Content similarity, shape (len(cols), len(rows))."""
@@ -69,7 +72,8 @@ class Recommender:
         code = self.lang_code
         same = (code[:, None] == code[rows][None, :]) & (code >= 0)[:, None]
         return self.content(rows) + bonus * np.exp(-gap / self.year_decay) + self.lang_w * same \
-            + self.topic_scores(rows) + self.series_w * self._same_series(rows)
+            + self.topic_scores(rows) + self.series_w * self._same_series(rows) \
+            + (0 if self.liked is None else self.liked_w * self.liked[:, rows].toarray())
 
     def _same_series(self, rows) -> np.ndarray:
         code = self.series_code
@@ -160,6 +164,8 @@ class Recommender:
             parts.append(f"both {', '.join(s.title() for s in g[:2])}")
         if (n := shared('countries')) and n[0] != 'United States':
             parts.append(f'both from {n[0]}')
+        if not parts and self.liked is not None and self.liked[b, a] > 0:
+            parts.append('Liked by people with similar taste')
         text = ' · '.join(parts[:3]) or NOTHING_SHARED
         return text[0].upper() + text[1:]
 
@@ -189,6 +195,20 @@ def original_languages(cat, mapping=WIKIDATA) -> list:
     found = [first.get(i) for i in cat.id]
     return [f if isinstance(f, str) else BY_COUNTRY.get(c[0] if len(c) else None)  # pandas may hold NaN, not None
             for f, c in zip(found, cat.countries)]
+
+
+def also_liked(cat, path=ALSO_LIKED) -> csc_matrix | None:
+    """[film, liked film] scores from scripts/also_liked.py, rows and columns as in cat; None without the file."""
+    try:
+        with np.load(path) as z:
+            films, score = z['films'], z['score']
+    except OSError:
+        return None
+    at = pd.Series(np.arange(len(cat)), cat.id).reindex(films)
+    known = at.notna().to_numpy()
+    at = at[known].to_numpy(int)
+    return csc_matrix((score[np.ix_(known, known)].ravel(), (np.repeat(at, len(at)), np.tile(at, len(at)))),
+                      shape=(len(cat),) * 2)
 
 
 def series_ids(cat, mapping=WIKIDATA, extras=TITLE_EXTRAS) -> list:

@@ -15,6 +15,7 @@ RATINGS = DATA / 'ratings.parquet'
 WIKIDATA = DATA / 'wikidata.parquet'  # catalogue id -> Wikidata item, from `python -m mini_imdb.data.wikidata`
 WIKI_PAGES = DATA / 'wiki_pages.parquet'  # from download_describe.py or the Wikipedia scraper (CC BY-SA); optional
 TITLE_EXTRAS = DATA / 'title_extras.parquet'
+ALSO_LIKED = DATA / 'also_liked.npz'  # from scripts/also_liked.py; optional
 TITLES_EXPANDED = DATA / 'titles_expanded.parquet'
 STARRING = DATA / 'starring.parquet'
 REVIEWS = DATA / 'reviews.parquet'
@@ -46,6 +47,7 @@ PEOPLE_BUDGET = 16  # seconds a UI call may spend on the network, retries includ
 
 # ---- published data and models on Hugging Face ----
 HF_DATASET, HF_MODEL = 'roshanmlds/mini-imdb-streaming-titles', 'BAAI/bge-small-en-v1.5'
+REDIAL, REDIAL_REVISION = 'community-datasets/re_dial', 'eb588549012bdebd7283d5cb0ca86057f62d6832'
 MAX_TOKENS = 512
 ASK = 'Represent this sentence for searching relevant passages: '  # how BGE expects a query to start
 
@@ -59,6 +61,7 @@ SIMILAR_DIVERSITY = 0.05
 LANG_W = 0.05     # same original language
 TOPIC_W = 0.7     # Wikipedia topics: +0.045 held-out nDCG@10 over 3 splits, placebo +0.004 (results_collected_data.md)
 SERIES_W = 0.2    # same Wikidata series (Avengers 1 and 2): +0.012 held-out nDCG@10 over 3 splits
+LIKED_W = 0.14    # films the same people like (README, Results)
 PAGE, PAGES = 10, 10  # the tab shows up to 100 titles, 10 per page
 
 # field weights of the word counts, chosen on the tuning half of eval/eval_recommender.py; 0 drops a field
@@ -66,6 +69,9 @@ FIELD_WEIGHTS = {'description': 1, 'genres': 1, 'type': 1, 'year': 0, 'age_ratin
                  'directors': 3, 'title': 0}
 CAST_TOP = 3
 
+# building ALSO_LIKED
+SHRINK = 10      # a pair liked together once or twice counts little
+NEXT_STEP = 0.5  # A and C, each liked with B, count this much of a direct link
 
 # ---- best watches and weekend playlist ----
 MIN_FILM, MAX_FILM = 60, 240  # shorts and marathon cuts make a poor film night

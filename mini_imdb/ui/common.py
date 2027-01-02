@@ -75,6 +75,18 @@ def starters(type_filter='All') -> list[tuple[str, str]]:
     return [(f"{r.title} ({r.year}) · {r.type} · {', '.join(r.platforms)}", r.id) for r in rows.itertuples(index=False)]
 
 
+def suggest_liked(data: gr.KeyUpData):
+    """suggest(), plus a title the app doesn't have when one of that name exists."""
+    from mini_imdb.search import missing
+    found = missing.spot(data.input_value, search_index())
+    if not found or found[0] != 'missing':
+        return suggest(data)
+    t = missing.describe._index()[0].loc[found[1]]
+    year = f' ({t.year:.0f})' if pd.notna(t.year) else ''
+    hits = [(lab, i) for i, lab in search_index().suggest(data.input_value, limit=9)]
+    return gr.Dropdown(choices=[(f'{t.title}{year} · {t.type} · not streaming here', t.wikidata_id), *hits])
+
+
 def suggest(data: gr.KeyUpData, type_filter='All'):
     """Autocomplete: refresh the dropdown's choices on every keystroke."""
     if not (data.input_value or '').strip():

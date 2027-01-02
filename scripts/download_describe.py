@@ -1,5 +1,5 @@
 """Download the app's ready-made data (about 400 MB, once): all of data/describe/ for "Describe a film", and the plots,
-themes, languages, series and Wikidata ids that scripts/build_index.py and the cast lists read.
+themes, languages, series and Wikidata ids that scripts/build_index.py and the cast lists read. Ends with also_liked.py.
 
     python scripts/download_describe.py
 
@@ -17,6 +17,7 @@ from mini_imdb.config import (DESCRIBE as FOLDER, HF_DATASET as DATASET, HF_MODE
                               WIKI_PAGES, WIKIDATA)
 from mini_imdb.data.catalog import load_catalog  # noqa: E402
 from mini_imdb.search.describe import OTHER, build_keywords  # noqa: E402
+from scripts import also_liked  # noqa: E402
 
 FILES = [(MODEL, 'model', 'onnx/model.onnx'), (MODEL, 'model', 'tokenizer.json'),
          (DATASET, 'dataset', 'app/vectors.npy'), (DATASET, 'dataset', 'app/titles.parquet')]
@@ -92,6 +93,7 @@ def main():
     build_keywords()
     print(f"saved {FOLDER / 'keywords.npz'}")
     download_title_data()
+    also_liked.main()
 
 
 if __name__ == '__main__':

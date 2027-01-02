@@ -4,7 +4,7 @@ import pandas as pd
 
 from mini_imdb.data.catalog import load_catalog
 from mini_imdb.ui.common import (INDEX_ERRORS, MISSING, NO_INDEX, PLATFORMS, TYPES, card_list, catalog, recommender,
-                                 starters, suggest, types_arg)
+                                 starters, suggest_liked, types_arg)
 
 MOODS = ['any', 'light', 'tense', 'dark', 'uplifting']
 RATINGS_CMD = 'python scripts/download_data.py imdb` and then `python -m mini_imdb.data.ratings'
@@ -90,7 +90,7 @@ def seed_picker(lbl, demo):
         picks = [gr.Dropdown(label=f'Title {n}', choices=[], filterable=True, info='Start typing; typos are fine')
                  for n in (1, 2, 3)]
     for box in picks:
-        box.key_up(suggest, None, box, trigger_mode='always_last', show_progress='hidden')
+        box.key_up(suggest_liked, None, box, trigger_mode='always_last', show_progress='hidden')
     demo.load(starter_boxes, None, [*picks], show_progress='hidden')
     return picks
 

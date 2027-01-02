@@ -54,32 +54,38 @@ def _fame(cat):
 def _scores(cat, seed_ids, rec, quality, friend_ids=()):
     """(score, quality) per catalogue row, reason(row) and the recommender.
     Without known seeds the score is quality times popularity, which beat quality alone for MovieLens viewers (README).
+    Seeds outside the catalogue (Wikidata ids) say less, so when there are no others popularity still counts.
     A friend counts as much as the first person, however many titles each picked."""
     if quality is None:
         quality = _quality()
     # None: no data/ratings.parquet, so similarity alone ranks; 1 passes any min_quality
     q = np.ones(len(cat)) if quality is None else quality.reindex(cat.id).fillna(0).to_numpy(float)
     title = dict(zip(cat.id.tolist(), cat.title.tolist()))  # tolist: seven times faster
+    from mini_imdb.search.missing import liked  # here, as it imports this module
+    outside = {s: found for s in {*seed_ids, *friend_ids} if s not in title and (found := liked(s))}
+    title |= {s: name for s, (name, _) in outside.items()}
     people = [[s for s in dict.fromkeys(ids) if s in title] for ids in (seed_ids, friend_ids)]
     people = [seeds for seeds in people if seeds]
-    if not people:
+    popularity = 0
+    if all(s in outside for seeds in people for s in seeds):
         popularity = _popularity(cat)
         if popularity is None:
             popularity = _fame(cat)
+    if not people:
         return q * popularity, q, lambda i: 'well known' + ('' if quality is None else ' and highly rated'), rec
     if rec is None:
         from mini_imdb.recommend.similar import Recommender
         rec = Recommender.load()
-    rels = [np.clip(np.nan_to_num(rec.profile_scores(seeds)), 0, None) for seeds in people]
+    per_seed = [np.array([outside[s][1] if s in outside else rec.profile_scores([s]) for s in seeds]) for seeds in people]
+    rels = [np.clip(np.nan_to_num(scores.mean(axis=0)), 0, None) for scores in per_seed]
     rels = [r / (r.max() or 1) for r in rels]
     rel = np.mean(rels, axis=0)
-    per_seed = [np.array([rec.profile_scores([s]) for s in seeds]) for seeds in people]
 
     def reason(i):
         best = max(r[i] for r in rels)
         closest = [seeds[scores[:, i].argmax()] for seeds, scores, r in zip(people, per_seed, rels)
                    if r[i] >= _FITS_BOTH * best]
-        named = {title[s]: rec.reason(rec.row[s], i) for s in closest}
+        named = {title[s]: NOTHING_SHARED if s in outside else rec.reason(rec.row[s], i) for s in closest}
         text = f"close to {' and '.join(named)}"
         shared = {n: why[0].lower() + why[1:] for n, why in named.items() if why != NOTHING_SHARED}
         if len(named) == 1:
@@ -87,7 +93,7 @@ def _scores(cat, seed_ids, rec, quality, friend_ids=()):
         # after both names, each detail says whose it is, or it would read as true of both
         return text + ''.join(f'; with {n}: {why}' for n, why in shared.items())
 
-    return rel * q, q, reason, rec
+    return (rel + popularity) * q, q, reason, rec
 
 
 def _listings(cat, names, rows):

@@ -32,7 +32,8 @@ def data(monkeypatch):
         'year': pd.array([2012, 2001, 2005, *CAT.year[linked]], 'Int64'),
         'type': ['Movie', 'Movie', 'Movie', 'Movie', 'Movie', 'TV Show'],
         'genres': [['action film'], ["children's film"], ['drama film'], [], [], []],
-        'summary': [None] * 6, 'known': [2.0, 2.0, 0.2, 1, 1, 1], 'id': [None, None, None, *linked]})
+        'summary': [None] * 6, 'known': [2.0, 2.0, 0.2, 1, 1, 1],
+        'wikidata_id': ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6'], 'id': [None, None, None, *linked]})
     vectors = np.array([[1, 0], [1, 0], [1, 0], [.5, .5], [1, 0], [.9, .1]], np.float32)
     monkeypatch.setattr(describe, '_index', lambda: (titles, vectors))
     monkeypatch.setattr(describe, '_keywords', lambda: lambda text: np.zeros(6, np.float32))
@@ -45,7 +46,7 @@ def data(monkeypatch):
 
 
 def clear():
-    for load in (missing._ids, missing._outside, missing._linked):
+    for load in (missing._ids, missing._outside, missing._linked, missing.liked):
         load.cache_clear()
 
 
@@ -59,6 +60,18 @@ def test_a_real_title_outside_the_catalogue_gets_replacements(data):
     assert md.startswith("**Zorvath Rising (2012) isn't in this app's lists.**") and CAT.title[ADULT] in md
     assert CAT.title[SHOW] not in md  # same type
     assert not button.visible and typed == 'zorvath rising'
+
+
+def test_a_title_outside_the_catalogue_can_be_a_pick(data, monkeypatch):
+    from mini_imdb.recommend import playlist
+    from mini_imdb.ui.common import suggest_liked
+    typed = types.SimpleNamespace(input_value='zorvath rising')
+    assert suggest_liked(typed).choices[0] == ('Zorvath Rising (2012) · Movie · not streaming here', 'Q1')
+    monkeypatch.setattr(playlist, '_popularity', lambda cat, votes=None: np.zeros(len(cat)))
+    rec = types.SimpleNamespace(rerank=lambda rows, scores, k, diversity: range(len(rows)))
+    quality = pd.Series(1.0, CAT.id)
+    best = playlist.best_watches(['Q1', 'no such id'], types=['Movie'], rec=rec, quality=quality)
+    assert best[0][0] == ADULT and best[0][2] == 'close to Zorvath Rising'
 
 
 def test_the_type_and_platform_filters_apply_to_replacements(data):

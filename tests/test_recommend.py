@@ -142,6 +142,21 @@ def test_topics_reward_overlap_and_missing_ones_are_neutral(tmp_path):
     assert np.allclose(V[0], V[1]) and not np.allclose(V[0], V[2])
 
 
+def test_films_the_same_people_like(tmp_path):
+    from scipy.sparse import csr_matrix
+    from mini_imdb.recommend.similar import NOTHING_SHARED, Recommender, also_liked
+    cat = pd.DataFrame({'id': list('abcd'), 'title': list('ABCD'), 'year': [2000] * 4, 'type': ['Movie'] * 4,
+                        **{c: [[]] * 4 for c in ('genres', 'countries', 'cast', 'directors')}})
+    np.savez(tmp_path / 'liked.npz', films=['a', 'b', 'c', 'gone'],
+             score=np.array([[0, 1, .5, 1], [1, 0, -.5, 1], [.5, -.3, 0, 1], [1] * 4]))
+    liked = also_liked(cat, tmp_path / 'liked.npz')
+    R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, liked=liked)
+    for_b = R.scores([1])[:, 0]
+    assert for_b[0] > for_b[3] > for_b[2]  # A yes, D not in the chats, C less than people like C anyway
+    assert R.reason(1, 0) == 'Liked by people with similar taste' and R.reason(1, 2) == R.reason(1, 3) == NOTHING_SHARED
+    assert also_liked(cat, tmp_path / 'none.npz') is None
+
+
 def test_same_series_is_rewarded_and_named(tmp_path):
     from scipy.sparse import csr_matrix
     from mini_imdb.recommend.similar import Recommender, series_ids
