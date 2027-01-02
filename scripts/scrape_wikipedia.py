@@ -20,12 +20,12 @@ import mwparserfromhell
 import pandas as pd
 import requests
 
+from mini_imdb import config
+from mini_imdb.config import TITLES_EXPANDED, WIKI_PAGES, WIKIDATA
 from mini_imdb.data import wiki
-from mini_imdb.data.catalog import ROOT
 from mini_imdb.data.wikipedia import clean
 
-DATA = ROOT / 'data'
-RAW = DATA / 'raw' / 'wikipedia'
+RAW = config.RAW / 'wikipedia'
 COLUMNS = ['id', 'wikidata_id', 'lang', 'title', 'url', 'revid', 'summary', 'plot_text', 'production', 'reception', 'langlinks', 'categories', 'starring_links',
            'starring_names']
 PRODUCTION = ('Production', 'Development', 'Filming')
@@ -238,10 +238,10 @@ def build(rows: list[dict], out) -> pd.DataFrame:
 
 
 def main():
-    default = next((p for p in (DATA / 'titles_expanded.parquet', DATA / 'wikidata.parquet') if p.exists()), None)
+    default = next((p for p in (TITLES_EXPANDED, WIKIDATA) if p.exists()), None)
     args = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     args.add_argument('--input', default=default)
-    args.add_argument('--out', default=DATA / 'wiki_pages.parquet', type=type(DATA))
+    args.add_argument('--out', default=WIKI_PAGES, type=type(WIKI_PAGES))
     args.add_argument('--rpm', default=9.0, type=float, help='requests per minute, at most 240')
     args.add_argument('--parse-only', action='store_true')
     a = args.parse_args()

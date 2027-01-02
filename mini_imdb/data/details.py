@@ -12,13 +12,10 @@ from functools import lru_cache
 import pandas as pd
 import requests
 
+from mini_imdb.config import DETAILS_BUDGET as BUDGET, TVMAZE, WIKI_PAGES as PAGES, WIKIDATA as MAPPING
 from mini_imdb.data import wiki, wikipage
-from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.data.catalog import load_catalog
 
-PAGES = ROOT / 'data' / 'wiki_pages.parquet'  # from `python -m scripts.scrape_wikipedia`
-MAPPING = ROOT / 'data' / 'wikidata.parquet'
-TVMAZE = 'https://api.tvmaze.com/lookup/shows'
-BUDGET = 20  # seconds for one call, all sources together
 CC_BY_SA = 'CC BY-SA 4.0'
 _ERRORS = (requests.RequestException, KeyError, ValueError)
 _cache: dict[str, dict] = {}

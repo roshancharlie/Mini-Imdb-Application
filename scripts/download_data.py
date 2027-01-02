@@ -5,12 +5,15 @@ non-commercial use only, and MovieLens for research: never commit or redistribut
 """
 import argparse
 import zipfile
+import sys
 from pathlib import Path
 
 import requests
 
-RAW = Path(__file__).resolve().parents[1] / 'data' / 'raw'
-HEADERS = {'User-Agent': 'mini-imdb/2.0 (portfolio project)'}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mini_imdb.config import RAW, USER_AGENT  # noqa: E402
+
+HEADERS = {'User-Agent': USER_AGENT}
 
 
 def fetch(url: str, dest: Path) -> None:

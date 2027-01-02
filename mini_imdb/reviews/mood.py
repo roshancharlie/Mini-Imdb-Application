@@ -9,9 +9,9 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.config import MOOD_SCORES as PATH
+from mini_imdb.data.catalog import load_catalog
 
-PATH = ROOT / 'data' / 'models' / 'mood.parquet'
 GENRES = {
     'light': {'comedy', 'kids', 'parody', 'romantic comedy', 'stand-up comedy & talk shows'},
     'tense': {'thriller', 'horror'},

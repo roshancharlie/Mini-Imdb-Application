@@ -6,7 +6,7 @@ import re
 
 import pandas as pd
 
-from mini_imdb.data.catalog import ROOT
+from mini_imdb.config import RAW, TITLE_EXTRAS, TITLES_EXPANDED
 from mini_imdb.data.wikidata import by_items, sparql
 
 # Wikidata class -> (type_id, name), most specific first: the first one a title has is used
@@ -56,15 +56,15 @@ def extras(titles: pd.DataFrame, rows: pd.DataFrame, names: dict) -> pd.DataFram
 
 
 def main():
-    titles = pd.read_parquet(ROOT / 'data' / 'titles_expanded.parquet', columns=['wikidata_id', 'title', 'type'])
+    titles = pd.read_parquet(TITLES_EXPANDED, columns=['wikidata_id', 'title', 'type'])
     rows = pd.DataFrame(by_items(titles.wikidata_id, BODY), columns=['i', 'k', 'v', 'n'])
     rows = rows[rows.v.str.fullmatch(r'Q\d+')]  # "unknown value" is a blank node
     ids = sorted(set(rows.v[rows.k != 'kind']))
     names = {r['i']: r['l'] for s in range(0, len(ids), 400) for r in sparql(
         'SELECT ?i ?l WHERE { VALUES ?i { %s } ?i rdfs:label ?l FILTER(lang(?l) = "en") }' % ' '.join('wd:' + q for q in ids[s:s + 400]))}
     out = extras(titles, rows, names)
-    out.to_parquet(ROOT / 'data' / 'title_extras.parquet', index=False)
-    rows.to_parquet(ROOT / 'data' / 'raw' / 'title_extras_rows.parquet', index=False)
+    out.to_parquet(TITLE_EXTRAS, index=False)
+    rows.to_parquet(RAW / 'title_extras_rows.parquet', index=False)
     print(out.notna().sum().to_dict(), out.type_name.value_counts().to_dict(), out.mpa_rating.value_counts().to_dict())
 
 

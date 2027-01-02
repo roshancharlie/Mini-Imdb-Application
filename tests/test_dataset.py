@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from mini_imdb.data import wikidata
-from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.config import WIKIDATA
+from mini_imdb.data.catalog import load_catalog
 
 
 def test_parse_score():
@@ -61,7 +62,7 @@ def test_fuzzy_needs_the_same_numbers_and_people(monkeypatch):
     assert wikidata.match(cat, {'plagues of breslau 2': {('Q1', 2018)}}, {}).empty
 
 
-@pytest.mark.skipif(not (ROOT / 'data' / 'wikidata.parquet').exists(), reason='run python -m mini_imdb.data.wikidata')
+@pytest.mark.skipif(not WIKIDATA.exists(), reason='run python -m mini_imdb.data.wikidata')
 def test_wikidata_ids_are_current():
-    ids = pd.read_parquet(ROOT / 'data' / 'wikidata.parquet').id
+    ids = pd.read_parquet(WIKIDATA).id
     assert ids.is_unique and ids.isin(load_catalog().id).all()

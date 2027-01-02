@@ -10,10 +10,8 @@ from functools import lru_cache
 
 import numpy as np
 
-from mini_imdb.data.catalog import ROOT
+from mini_imdb.config import LANGUAGE_MODEL as MODEL, LANGUAGE_MODEL_URL as URL, USER_AGENT
 
-MODEL = ROOT / 'data' / 'models' / 'lid.176.bin'
-URL = 'https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.bin'
 SPACE = re.compile(rb'[ \n\r\t\v\f\0]+')  # fastText's word separators
 EOS = b'</s>'
 
@@ -147,7 +145,7 @@ def download():
         return
     MODEL.parent.mkdir(parents=True, exist_ok=True)
     part = MODEL.with_suffix('.part')
-    with requests.get(URL, stream=True, timeout=60, headers={'User-Agent': 'mini-imdb/2.0 (portfolio project)'}) as r:
+    with requests.get(URL, stream=True, timeout=60, headers={'User-Agent': USER_AGENT}) as r:
         r.raise_for_status()
         with open(part, 'wb') as f:
             for chunk in r.iter_content(1 << 20):

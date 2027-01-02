@@ -50,7 +50,7 @@ def _dpp(rel, sim, d):
     return gain, add
 
 
-def _ssd(rel, sim, d, vectors):
+def _ssd(rel, vectors, d):
     """Sliding Spectrum Decomposition (Huang et al., 2021): reward the part orthogonal to the picks."""
     residual = vectors.copy()            # the window is the whole list, as k is small
 
@@ -96,9 +96,7 @@ def diversify(embeddings, scores, k, strategy='mmr', diversity=0.1) -> np.ndarra
         return np.argsort(-rel, kind='stable')[:max(k, 0)]
     vectors = np.asarray(embeddings, dtype=np.float64)
     vectors = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
-    sim = vectors @ vectors.T
-    extra = (vectors,) if strategy == 'ssd' else ()
-    gain, add = STRATEGIES[strategy](rel, sim, diversity, *extra)
+    gain, add = STRATEGIES[strategy](rel, vectors if strategy == 'ssd' else vectors @ vectors.T, diversity)
     picked, free = [], np.ones(len(rel), dtype=bool)
     for _ in range(k):
         i = int(np.argmax(np.where(free, gain(), -np.inf)))

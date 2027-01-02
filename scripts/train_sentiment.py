@@ -18,15 +18,9 @@ from scipy.sparse import vstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
-from mini_imdb.data.catalog import ROOT
+from mini_imdb.config import (MODELS, TEACHER_CACHE as CACHE, TEACHER_CHUNK as CHUNK, TEACHER_SENTENCES as SENTENCES,
+                              TEACHERS)
 
-CACHE = ROOT / 'data' / 'raw' / 'teacher'
-MODELS = ROOT / 'data' / 'models'
-# name: (model, tokenizer, minutes of labelling at most)
-TEACHERS = {'reviews': ('aychang/roberta-base-imdb', 'FacebookAI/roberta-base', 28),
-            'sentences': ('distilbert/distilbert-base-uncased-finetuned-sst-2-english',) * 2 + (14,)}
-CHUNK = {'reviews': 512, 'sentences': 4096}
-SENTENCES = 120_000
 PLAIN = 'gold only (IMDb train)'
 
 

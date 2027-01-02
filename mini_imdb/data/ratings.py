@@ -6,10 +6,11 @@ import re
 
 import pandas as pd
 
-from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
+from mini_imdb import config
+from mini_imdb.config import RATINGS as OUT
+from mini_imdb.data.catalog import load_catalog, norm_title
 
-RAW = ROOT / 'data' / 'raw' / 'imdb'
-OUT = ROOT / 'data' / 'ratings.parquet'
+RAW = config.RAW / 'imdb'
 TYPES = {'movie': 'Movie', 'tvMovie': 'Movie', 'video': 'Movie', 'tvSeries': 'TV Show', 'tvMiniSeries': 'TV Show',
          # stand-up specials and Disney+ shorts are "movies" in the catalogue; only used when nothing above matches
          'tvSpecial': 'Movie', 'short': 'Movie', 'tvShort': 'Movie'}

@@ -12,9 +12,8 @@ from urllib.parse import urlsplit
 
 import requests
 
-# Wikimedia's User-Agent policy asks for contact details; adding them (and only here) raises the rate limit
-UA = 'mini-imdb/2.0 (portfolio project)'
-GAP = 0.25  # seconds between requests to one host; requests are serial, never parallel
+from mini_imdb.config import REQUEST_GAP as GAP, USER_AGENT as UA, WIKIDATA_API
+
 HEADING = re.compile(r'^(={2,6})\s*(.+?)\s*\1\s*$')
 # language names as Wikidata spells them -> Wikipedia code
 LANGS = dict(pair.split(':') for pair in (
@@ -264,7 +263,7 @@ def entities(qids, props: str = 'sitelinks', timeout: float = float('inf'), trie
     qids, out = list(dict.fromkeys(qids)), {}
     deadline = time.monotonic() + timeout
     for i in range(0, len(qids), 50):
-        data = get_json('https://www.wikidata.org/w/api.php', {
+        data = get_json(WIKIDATA_API, {
             'action': 'wbgetentities', 'format': 'json', 'ids': '|'.join(qids[i:i + 50]), 'props': props,
             'languages': 'en|mul'}, deadline, tries, post=True)
         out |= data.get('entities', {})

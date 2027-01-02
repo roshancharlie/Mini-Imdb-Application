@@ -10,10 +10,10 @@ import collections
 
 import pandas as pd
 
+from mini_imdb.config import CATALOG_EN as OUT
 from mini_imdb.data import translate
-from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.data.catalog import load_catalog
 
-OUT = ROOT / 'data' / 'catalog_en.parquet'
 # Picked by hand from the titles with non-ASCII letters: only those where a literal translation helps a reader.
 # Personal names, brands, obvious cognates ('Héroes') and titles with an English half are left out,
 # as are titles MyMemory answered badly (e.g. 'Kaçak' came back as 'Leakage').

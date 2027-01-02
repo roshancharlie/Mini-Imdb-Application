@@ -14,10 +14,9 @@ import unicodedata
 
 import pandas as pd
 
+from mini_imdb.config import MYMEMORY, TRANSLATIONS as CACHE
 from mini_imdb.data import langid
-from mini_imdb.data.catalog import ROOT
 
-CACHE = ROOT / 'data' / 'translations.parquet'
 COLUMNS = ['hash', 'src_lang', 'source', 'english', 'provider']
 SCRIPTS = {'DEVANAGARI': 'hi', 'HANGUL': 'ko', 'HIRAGANA': 'ja', 'KATAKANA': 'ja', 'CJK': 'zh', 'ARABIC': 'ar',
            'TAMIL': 'ta', 'TELUGU': 'te', 'KANNADA': 'kn', 'MALAYALAM': 'ml', 'BENGALI': 'bn', 'GUJARATI': 'gu',
@@ -78,7 +77,7 @@ def _translate(text: str, src: str) -> str:
     translator = Translator(to_lang='en', from_lang=src)
     provider = translator.provider
     # the package defaults to plain HTTP, a fake browser User-Agent and no timeout; no email is ever set
-    provider.base_url = 'https://api.mymemory.translated.net/get'
+    provider.base_url = MYMEMORY
     provider.headers = {}  # requests' generic User-Agent
     provider.session = _session()
     # split only past the 500-byte limit: a mid-sentence cut garbles the translation

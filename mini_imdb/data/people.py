@@ -13,14 +13,12 @@ from functools import lru_cache
 import pandas as pd
 import requests
 
-from mini_imdb.data.catalog import ROOT, load_catalog
-from mini_imdb.data.wikidata import FILM_TYPES, SHOW_TYPES, SPARQL, _throttle, match_key
+from mini_imdb.config import (PEOPLE_BUDGET as BUDGET, SPARQL, STARRING, USER_AGENT, WIKIDATA as MAPPING,
+                              WIKIDATA_API as API)
+from mini_imdb.data.catalog import load_catalog
+from mini_imdb.data.wikidata import FILM_TYPES, SHOW_TYPES, _throttle, match_key
 
-API = 'https://www.wikidata.org/w/api.php'
-HEADERS = {'User-Agent': 'mini-imdb/2.0 (portfolio project)', 'Accept': 'application/sparql-results+json'}
-MAPPING = ROOT / 'data' / 'wikidata.parquet'
-STARRING = ROOT / 'data' / 'starring.parquet'
-BUDGET = 16  # seconds a UI call may spend on the network, retries included
+HEADERS = {'User-Agent': USER_AGENT, 'Accept': 'application/sparql-results+json'}
 ERRORS = (OSError, ValueError, KeyError)  # requests' errors are OSErrors, a truncated body is a ValueError
 LABELS = 'SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }'
 QID = re.compile(r'Q\d+')
