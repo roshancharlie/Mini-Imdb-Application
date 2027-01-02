@@ -17,6 +17,10 @@ def age_picker():
                          'thrillers. No promise that a title suits children.')
 
 
+def english_box():
+    return gr.Checkbox(label='English only', info='Goes by the original language and leaves out titles where it is unknown.')
+
+
 def ratings_note(hidden=False):
     from mini_imdb.recommend.similar import _quality
     if _quality() is not None:
@@ -42,7 +46,7 @@ def acclaimed_table(type_filter, genre, decade, platform, hidden):
     return df.drop(columns=['id']).round({'score': 3})
 
 
-def best_watches_md(stored, hidden, type_filter, platforms, age, *picks):
+def best_watches_md(stored, hidden, type_filter, platforms, age, english, *picks):
     """The picks and the 'already seen' box. picks: three boxes for you, then three for a friend."""
     # stored comes from the person's browser: keep only ids the catalogue has
     seen = [i for i in stored if isinstance(i, str) and i in catalog().index] if isinstance(stored, list) else []
@@ -52,7 +56,8 @@ def best_watches_md(stored, hidden, type_filter, platforms, age, *picks):
     from mini_imdb.recommend.playlist import best_watches
     try:
         shown = best_watches(seeds, k=10, hidden_gems=hidden, types=types_arg(type_filter), platforms=platforms or None,
-                             friend_ids=friend, seen_ids=seen, age=age, rec=recommender())
+                             friend_ids=friend, seen_ids=seen, age=age, english=english,
+                             rec=recommender())
         md = starting_note(seeds or friend, hidden) + card_list(shown)
     except INDEX_ERRORS:
         md = NO_INDEX
@@ -61,12 +66,12 @@ def best_watches_md(stored, hidden, type_filter, platforms, age, *picks):
     return md, gr.CheckboxGroup(choices=choices, value=seen, visible=bool(choices))
 
 
-def playlist_md(hours, mood, platforms, age, *picks):
+def playlist_md(hours, mood, platforms, age, english, *picks):
     seeds = [p for p in dict.fromkeys(picks) if p]
     from mini_imdb.recommend.playlist import weekend_playlist
     try:
         plan = weekend_playlist(seeds, hours=hours, platforms=platforms or None, mood=None if mood == 'any' else mood,
-                                age=age, rec=recommender())
+                                age=age, english=english, rec=recommender())
     except INDEX_ERRORS:
         return NO_INDEX
     if not plan:
@@ -118,14 +123,15 @@ def best_watches_tab(demo):
         b_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
         b_hidden = gr.Checkbox(label='Hidden gems')
         b_age = age_picker()
+        b_english = english_box()
     b_out = gr.Markdown()
     b_box = gr.CheckboxGroup(label='Already seen? Tick to swap it out, untick to bring it back', visible=False)
     # fixed key and secret: the random defaults would lose the list when the app restarts
     b_seen = gr.BrowserState([], storage_key='mini_imdb_seen', secret='mini_imdb_seen')
     # wrapped, or Gradio spreads the ticked list over the outputs
     b_box.input(None, b_box, b_seen, js='ids => [ids]')
-    for event in (demo.load, *(c.change for c in (*b_seeds, b_type, b_plat, b_hidden, b_age, b_seen))):
-        event(best_watches_md, [b_seen, b_hidden, b_type, b_plat, b_age, *b_seeds], [b_out, b_box])
+    for event in (demo.load, *(c.change for c in (*b_seeds, b_type, b_plat, b_hidden, b_age, b_english, b_seen))):
+        event(best_watches_md, [b_seen, b_hidden, b_type, b_plat, b_age, b_english, *b_seeds], [b_out, b_box])
 
 
 def playlist_tab(demo):
@@ -135,6 +141,7 @@ def playlist_tab(demo):
         p_mood = gr.Radio(MOODS, value='any', label='Mood')
         p_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
         p_age = age_picker()
+        p_english = english_box()
     p_btn = gr.Button('Plan my weekend', variant='primary')
     p_out = gr.Markdown()
-    p_btn.click(playlist_md, [p_hours, p_mood, p_plat, p_age, *p_seeds], p_out)
+    p_btn.click(playlist_md, [p_hours, p_mood, p_plat, p_age, p_english, *p_seeds], p_out)

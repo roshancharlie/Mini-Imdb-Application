@@ -13,7 +13,7 @@ from mini_imdb.config import (BEAM as _BEAM, DESCRIBE, FITS_BOTH as _FITS_BOTH, 
                               MIN_FILM as _MIN_FILM, PLAYLIST_DIVERSITY as _DIVERSITY, PLAYLIST_POOL as _POOL, RATINGS,
                               REPEAT_PENALTY as _REPEAT_PENALTY)
 from mini_imdb.data.catalog import load_catalog, norm_title
-from mini_imdb.recommend.similar import NOTHING_SHARED, _VARIANT, _quality
+from mini_imdb.recommend.similar import NOTHING_SHARED, _VARIANT, _quality, original_languages
 
 _NOT_GENRES = {'international', 'independent', 'special interest', 'british', 'spanish-language', 'korean',
                'arthouse', 'classic', 'cult', 'classic & cult'}  # say where or what kind, not what the film is about
@@ -108,8 +108,10 @@ def known_ratings(cat):
     return [(_AGE_LIMITS['teens'] | ADULTS).intersection(r) for r in cat.age_ratings]
 
 
-def _allowed(cat, seed_ids, types, platforms, seen_ids=(), age=''):
+def _allowed(cat, seed_ids, types, platforms, seen_ids=(), age='', english=False):
     ok = np.ones(len(cat), bool)
+    if english:
+        ok &= np.array([(lang or '').endswith('English') for lang in original_languages(cat)])  # also 'American English'
     if types:
         ok &= cat.type.isin(types).to_numpy()
     if platforms:
@@ -141,18 +143,19 @@ def _top(cat, score, ok, k):
 
 
 def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, rec=None, quality=None,
-                 votes=None, friend_ids=(), seen_ids=(), age='') -> list[tuple[str, float, str]]:
+                 votes=None, friend_ids=(), seen_ids=(), age='', english=False) -> list[tuple[str, float, str]]:
     """Up to k (id, score, reason), best first but spread out.
     Without any seeds, well-known and highly rated titles.
     hidden_gems discounts high vote counts (default: data/ratings.parquet) and does nothing without them.
     friend_ids: a second person's titles, for a movie night.
     seen_ids: never picked, and unlike the seeds they do not affect scores or reasons.
-    age: '', 'teens' or 'kids'; only titles rated for that age, and for kids no horror or thrillers."""
+    age: '', 'teens' or 'kids'; only titles rated for that age, and for kids no horror or thrillers.
+    english: only titles known to be made in English."""
     cat = load_catalog()
     score, _, reason, rec = _scores(cat, seed_ids, rec, quality, friend_ids)
     if hidden_gems and (popularity := _popularity(cat, votes)) is not None:
         score = score * (1 - 0.8 * popularity)
-    ok = _allowed(cat, [*seed_ids, *friend_ids], types, platforms, seen_ids, age)
+    ok = _allowed(cat, [*seed_ids, *friend_ids], types, platforms, seen_ids, age, english)
     rows = _top(cat, score, ok, max(_POOL, k))
     if rec is not None and rows:
         rows = [rows[n] for n in rec.rerank(rows, score[rows], k, _DIVERSITY)]
@@ -200,9 +203,9 @@ def _series_in_order(plan, cat, series):
 
 
 def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality=0.5, rec=None, quality=None,
-                     moods=None, age='') -> list[dict]:
+                     moods=None, age='', english=False) -> list[dict]:
     """Films within `hours`, in viewing order, or []. mood: None, 'light', 'tense', 'dark' or 'uplifting'.
-    age: as in best_watches.
+    age and english: as in best_watches.
     Movies only: shows have a season count, not a runtime, so they cannot be budgeted."""
     if mood not in (None, 'light', 'tense', 'dark', 'uplifting'):
         raise ValueError(f'unknown mood: {mood!r}')
@@ -216,7 +219,7 @@ def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality
 
     budget = int(hours * 60)
     minutes = cat.duration_min.fillna(0).to_numpy().round().astype(int)
-    ok = _allowed(cat, seed_ids, ['Movie'], platforms, age=age) & (q >= min_quality)
+    ok = _allowed(cat, seed_ids, ['Movie'], platforms, age=age, english=english) & (q >= min_quality)
     ok &= (minutes >= _MIN_FILM) & (minutes <= min(_MAX_FILM, budget))
     pool = _top(cat, fit, ok, _POOL)
     if not pool:

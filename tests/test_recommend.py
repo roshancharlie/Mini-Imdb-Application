@@ -115,6 +115,10 @@ def test_same_language_bonus_and_country_fallback(tmp_path):
     pd.DataFrame({'id': ['a', 'c'], 'original_language': [['Tamil'], []]}).to_parquet(tmp_path / 'w.parquet')
     langs = original_languages(cat, tmp_path / 'w.parquet')
     assert langs == ['Tamil', 'Hindi', 'English', None]  # Wikidata first, then the country, else unknown
+    pd.DataFrame({'id': ['a', 'c'], 'original_language': [['English', 'Hindi'], ['French', 'German']]}).to_parquet(
+        tmp_path / 'w.parquet')
+    # of several, the country's own language, else the first
+    assert original_languages(cat, tmp_path / 'w.parquet') == ['Hindi', 'Hindi', 'French', None]
     R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, langs=['Hindi', 'Hindi', None, None],
                     lang_w=0.1)
     assert R.scores([0])[:, 0].round(3).tolist() == [1.1, 1.1, 1.0, 1.0]  # unknown never matches unknown

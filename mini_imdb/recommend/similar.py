@@ -185,16 +185,18 @@ def _quality():
 
 
 def original_languages(cat, mapping=WIKIDATA) -> list:
-    """Each row's original language from Wikidata, else from its first production country, else None."""
+    """Each row's original language from Wikidata, else from its first production country, else None.
+    Wikidata lists several alphabetically ('English', 'Hindi'), so there the country's own comes first."""
     try:
         w = pd.read_parquet(mapping, columns=['id', 'original_language'])
     except (OSError, ValueError):
         w = pd.DataFrame(columns=['id', 'original_language'])
-    first = w.drop_duplicates('id').set_index('id').original_language.map(
-        lambda v: v[0] if v is not None and len(v) else None)
-    found = [first.get(i) for i in cat.id]
-    return [f if isinstance(f, str) else BY_COUNTRY.get(c[0] if len(c) else None)  # pandas may hold NaN, not None
-            for f, c in zip(found, cat.countries)]
+    listed = w.dropna().drop_duplicates('id').set_index('id').original_language.to_dict()
+    out = []
+    for i, countries in zip(cat.id, cat.countries):
+        found, local = listed.get(i, ()), BY_COUNTRY.get(countries[0] if len(countries) else None)
+        out.append(local if local in found or not len(found) else found[0])
+    return out
 
 
 def also_liked(cat, path=ALSO_LIKED) -> csc_matrix | None:

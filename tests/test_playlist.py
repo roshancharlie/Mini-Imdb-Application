@@ -211,6 +211,13 @@ def test_age_limit(monkeypatch):
     assert best(age='') == best() and plan(age='') == plan()
 
 
+def test_english_only(monkeypatch):
+    langs = [['English', 'Hindi', None, 'American English'][i % 4] for i in range(N)]
+    monkeypatch.setattr(playlist, 'original_languages', lambda cat: langs)
+    assert {langs[int(i[1:])] for i, _, _ in best(english=True)} == {'English', 'American English'}
+    assert {langs[int(d['id'][1:])] for d in plan(english=True)} <= {'English', 'American English'} and plan(english=True)
+
+
 def test_age_limit_rules_out_every_listing_of_an_adult_film():
     cat = pd.DataFrame({'id': list('abc'), 'title': ['Up', 'Up (4K UHD)', 'Up'], 'year': [2009, 2010, 2021],
                         'type': 'Movie', 'age_ratings': [['R'], ['ALL'], ['G']], 'genres': [[]] * 3})
