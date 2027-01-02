@@ -1,9 +1,9 @@
-"""Find a film from a description: BGE vectors of 201,750 titles, searched without torch, plus a keyword search.
+"""Find a film from a description: BGE vectors of 200,767 titles, searched without torch, plus a keyword search.
 
 scripts/download_describe.py fills data/describe/. A title's vector is its story, plus a little of its Wikipedia topics, minus
-a little of its name, so that "underdogs" does not only find films called Underdogs. On 1,500 platform descriptions the
-right title came first for 33.7% and in the first ten for 52.3%; the story vector alone gave 29.3% and 47.7%.
-The keyword search catches names and places that a vector blurs.
+a little of its name, so that "underdogs" does not only find films called Underdogs. The keyword search also reads the plot
+and catches the names, places and details that a vector blurs. On 3,000 platform descriptions the right title came first for
+46.4% and in the first ten for 64.4%.
 """
 import numpy as np
 import pandas as pd
@@ -67,14 +67,16 @@ def _countries() -> dict[str, np.ndarray]:
     return elsewhere
 
 
-def build_keywords() -> None:
-    titles = pd.read_parquet(FOLDER / 'titles.parquet', columns=['title', 'genres', 'summary'])
-    keywords.build(titles.title + '. ' + titles.genres.map(' '.join) + '. ' + titles.summary.fillna(''), FOLDER / 'keywords.npz')
+def build_keywords(plots: pd.Series) -> None:
+    """plots: the text of each Wikidata id that has one."""
+    titles = pd.read_parquet(FOLDER / 'titles.parquet', columns=['wikidata_id', 'title', 'genres', 'summary'])
+    keywords.build(titles.title + '. ' + titles.genres.map(' '.join) + '. ' + titles.summary.fillna('') + ' '
+                   + titles.wikidata_id.map(plots).fillna(''), FOLDER / 'plot_keywords.npz')
 
 
 @once
 def _keywords():
-    return keywords.load(FOLDER / 'keywords.npz')
+    return keywords.load(FOLDER / 'plot_keywords.npz')
 
 
 def build_hubs(descriptions: list[str]) -> None:

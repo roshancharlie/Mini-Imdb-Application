@@ -1,4 +1,4 @@
-"""Download the app's ready-made data (about 400 MB, once): all of data/describe/ for "Describe a film", and the plots,
+"""Download the app's ready-made data (about 500 MB, once): all of data/describe/ for "Describe a film", and the plots,
 themes, languages, series and Wikidata ids that scripts/build_index.py and the cast lists read. Ends with also_liked.py.
 
     python scripts/download_describe.py
@@ -21,6 +21,7 @@ from scripts import also_liked  # noqa: E402
 
 FILES = [(MODEL, 'model', 'onnx/model.onnx'), (MODEL, 'model', 'tokenizer.json'),
          (DATASET, 'dataset', 'app/vectors.npy'), (DATASET, 'dataset', 'app/titles.parquet')]
+EXPANDED = f'datasets/{DATASET}/expanded.parquet'
 
 
 OLD_STATES = {'Soviet Union': 'Russia', 'Russian Empire': 'Russia', 'British Raj': 'India', 'Dominion of India': 'India',
@@ -66,7 +67,7 @@ def download_title_data():
     titles = pd.read_parquet(hf_hub_download(DATASET, 'titles.parquet', repo_type='dataset'), columns=[
         'id', 'wikidata_id', 'match_method', 'original_language', 'wikipedia_title', 'plot_text', 'wiki_categories'])
     vectors = pd.read_parquet(hf_hub_download(DATASET, 'embeddings.parquet', repo_type='dataset'))
-    with HfFileSystem().open(f'datasets/{DATASET}/expanded.parquet') as f:  # a few MB of its 177
+    with HfFileSystem().open(EXPANDED) as f:  # a few MB of its 177
         expanded = pd.read_parquet(f, columns=['wikidata_id', 'series_id', 'enwiki_title', 'languages', 'countries',
                                               'imdb_id'])
     known = pd.Series(_index()[0].wikidata_id.to_numpy(), index=_ids().to_numpy())
@@ -82,7 +83,7 @@ def download_title_data():
 
 
 def main():
-    from huggingface_hub import hf_hub_download
+    from huggingface_hub import HfFileSystem, hf_hub_download
     FOLDER.mkdir(parents=True, exist_ok=True)
     for repo, kind, name in FILES:
         target = FOLDER / Path(name).name
@@ -90,8 +91,10 @@ def main():
         shutil.copyfile(hf_hub_download(repo, name, repo_type=kind), part)
         part.replace(target)
         print(f'saved {target}')
-    build_keywords()
-    print(f"saved {FOLDER / 'keywords.npz'}")
+    with HfFileSystem().open(EXPANDED) as f:  # 109 MB of its 177
+        plots = pd.read_parquet(f, columns=['wikidata_id', 'plot_text'])
+    build_keywords(plots.drop_duplicates('wikidata_id').set_index('wikidata_id').plot_text)
+    print(f"saved {FOLDER / 'plot_keywords.npz'}")
     build_hubs(load_catalog().description.sample(1000, random_state=0).tolist())
     print(f"saved {FOLDER / 'hubs.npy'}")
     download_title_data()

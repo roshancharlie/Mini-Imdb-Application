@@ -86,6 +86,15 @@ def test_keywords_lift_the_title_that_uses_the_word(small, monkeypatch, tmp_path
     assert describe.find('a robot', known=False).title.tolist() == ['Robo Show', 'Robo', 'Goal']  # Robo is first without it
 
 
+def test_keywords_read_the_plot(monkeypatch, tmp_path):
+    monkeypatch.setattr(describe, 'FOLDER', tmp_path)
+    pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3'], 'title': ['Robo', 'Goal', 'Home'], 'genres': [['drama'], [], ['drama']],
+                  'summary': ['A robot.', None, None]}).to_parquet(tmp_path / 'titles.parquet')
+    describe.build_keywords(pd.Series({'Q2': 'A goalkeeper moves to Galway.', 'Q3': 'A goalkeeper retires.', 'Q9': 'Galway'}))
+    score = keywords.load(tmp_path / 'plot_keywords.npz')('the goalkeeper')
+    assert score[0] == 0 and score[1:].all()  # found by words that only the plot has
+
+
 def test_tab_text(small, monkeypatch):
     md = tab.describe_md('a robot', 'All', False)
     assert '**2. Robo** (2001)' in md and '[Wikipedia](https://en.wikipedia.org/wiki/Robo)' in md

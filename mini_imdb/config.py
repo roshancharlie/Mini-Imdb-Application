@@ -105,14 +105,16 @@ DESCRIBE_TOPIC_W, TITLE_W = 0.1, 0.2  # already in the published vectors; changi
 # per tenfold longer Wikipedia article. 11 of 15 everyday descriptions of famous films then find theirs in the first ten,
 # not 6, for 0.7 points on the platform descriptions; 0.06 costs 6 points and buries little-known films
 KNOWN_W = 0.03
-KEYWORD_W = 0.1  # chosen on 1,000 platform descriptions; on 1,000 others, first place went from 32.8% to 35.3%
+# names, genres, summary and plot; on 3,000 platform descriptions the first ten held the title for 64.4%, not 48.6% as
+# without the plots, and with the names taken out for 43.2%, not 26.4%
+KEYWORD_W = 0.2
 # takes from titles that match almost any description; on 2,000 new descriptions first place went from 37.5% to 38.0%,
 # and without the names in them from 14.8% to 15.2%
 HUB_W = 0.5
 # lowers other decades but keeps them, as people misremember: hiding them loses the title when the decade is wrong
 DECADE_W = 0.06
-COUNTRY_W = 0.06  # like DECADE_W; its gain is in the README
-UNSURE_GAP = 0.04  # 1st to 10th score; below it, 19% of platform descriptions (whole or 10 words) hit the ten, else 53%
+COUNTRY_W = 0.1  # like DECADE_W; with one pick in five wrong, a little better than 0.06
+UNSURE_GAP = 0.06  # 1st to 10th score; below it, 22% of platform descriptions (whole or 10 words) hit the ten, else 66%
 BM25_K1, BM25_B = 1.2, 0.75  # the usual settings
 
 # ---- collecting data and training (scripts/) ----
