@@ -18,10 +18,10 @@ Typo-proof search, recommendations that say why, and what reviewers say, for 19,
 
 ## 👋 Why Mini IMDb?
 
-- **Better matches, measured.** Recommendations agree with real viewers' tastes almost 3 times as well as the first version of this app (nDCG@10 0.491 against 0.171, on held-out films).
+- **Better matches, measured.** Recommendations agree with real viewers' tastes almost 3 times as well as the first version of this app (nDCG@10 0.496 against 0.171, on held-out films).
 - **It says why.** Every pick comes with a reason: same director, shared cast, genres or country.
-- **Typos are fine.** "incpetion" finds *Inception*. The right title is in the first five for 92% of misspelt searches.
-- **No API key, no GPU to run it.** Models are small files on your disk; a recommendation takes about 20 ms.
+- **Typos are fine.** "incpetion" finds *Inception*. A full title with a typo in it comes first 97% of the time.
+- **No API key, no GPU to run it.** Models are small files on your disk; a list of recommendations takes 30–60 ms.
 - **Checked, not guessed.** Every part of the recommender was tested on films kept aside, and most gains against a placebo too.
 
 ## 🚀 Quick start
@@ -149,7 +149,8 @@ Ground truth comes from MovieLens 32M users who rated both films 4 or higher (co
 | + same original language, +0.1 | 0.407 | +0.018 [+0.014, +0.021] over 0.389 |
 | + English Wikipedia plot in the embedding text | 0.429 | [0.415, 0.443]; +0.022 [+0.018, +0.027] over 0.407 |
 | + Wikipedia topic vectors, weights re-tuned | 0.484 | [0.469, 0.498] |
-| **Shipped** (+ same series, such as Avengers 1 and 2) | **0.491** | [0.477, 0.505]; the series link adds +0.012 over three splits |
+| + same series, such as Avengers 1 and 2 | 0.491 | [0.477, 0.505]; the series link adds +0.012 over three splits |
+| **Shipped** (+ films the same people said they like, from ReDial) | **0.496** | [0.482, 0.511] |
 
 TV shows aren't evaluated, because MovieLens has none, and part of the year bonus may reflect viewers' own era.
 
@@ -180,7 +181,7 @@ Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (8
 <details>
 <summary>👉 <b>Search, acclaim and data matching</b></summary>
 
-- **Autocomplete:** on noisy queries built from real titles, hit@1 is 0.82–0.83 and hit@5 is 0.92 (two seeds), vs 0.47 / 0.51 for prefix matching. p95 latency is 6 ms. Other names come from Wikipedia (262 titles; 50 checked all pointed to the right title, one name was wrong): typed with a typo, 97% reach the first five, against 29% without them. Initials work for titles of three or more words, with or without a leading "The" and a subtitle, unless some title or word starts with those letters. For the first three letters the votes count more: a film that a MovieLens viewer liked is then in the ten 10.9 points more often after one to four letters, in both viewer sets. Little-known titles need a few more letters.
+- **Autocomplete:** with 900 queries of each kind made from real titles, the right title comes first for 97% of full titles with a typo, 95% typed without spaces and 83% typed in reverse word order, but only 55% of half-typed titles with a typo and 49% of titles cut after 3 to 8 letters, where many titles still fit. Over all seven kinds it is first for 83% and in the first five for 92%, against 47% and 51% for prefix matching on an earlier draw of such queries. p95 latency is 6 ms. Other names come from Wikipedia (262 titles; 50 checked all pointed to the right title, one name was wrong): typed with a typo, 97% reach the first five, against 29% without them. Initials work for titles of three or more words, with or without a leading "The" and a subtitle, unless some title or word starts with those letters. For the first three letters the votes count more: a film that a MovieLens viewer liked is then in the ten 10.9 points more often after one to four letters, in both viewer sets. Little-known titles need a few more letters.
 - **Nothing picked yet:** the opening list orders titles by quality times popularity. Over the whole catalogue it scored 0.166 nDCG@10 for 383 MovieLens viewers and 0.112 for 6,966 others, against 0.107 and 0.078 for quality alone; the gain stays when famous films count less. 70% and 65% of them had liked at least one of the ten (43% and 32% for quality alone). Without ratings the order is by Wikipedia article length, which is clearly weaker.
 - **A liked film that isn't streaming:** beside one or two streaming picks it raised Best watches' nDCG@10 from 0.194 to 0.232 and from 0.254 to 0.279 for 2,000 MovieLens viewers, and alone from 0.142 (the opening list) to 0.204. The gain stays when famous films count less.
 - **Ticking what you liked:** replayed with 1,393 MovieLens viewers, the next ten scored 0.183 nDCG@10 instead of 0.128, and the ten after that 0.153 instead of 0.117 (report half). A "not for me" button added nothing.
