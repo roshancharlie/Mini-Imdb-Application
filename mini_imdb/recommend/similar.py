@@ -1,6 +1,6 @@
 """"You may also like": word-count and sentence-embedding similarity between catalogue rows.
 
-Vectors come from scripts/build_index.py; the weights below from eval/eval_recommender.py.
+Vectors come from scripts/build_index.py; the weights (config.py) from eval/eval_recommender.py.
 """
 import json
 import re
@@ -9,41 +9,41 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.sparse import csr_matrix, load_npz
+from scipy.sparse import csc_matrix, csr_matrix, load_npz
 from sklearn.preprocessing import normalize
 
-from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
+from mini_imdb.config import (ALSO_LIKED, EMB_W, INDEX, LANG_W, LIKED_W, NOT_SERIES, SERIES_W,
+                              SIMILAR_DIVERSITY as DIVERSITY, SIMILAR_POOL as POOL, STRATEGY, TITLE_EXTRAS,
+                              TOPIC_W, WIKIDATA, YEAR_DECAY, YEAR_W)
+from mini_imdb.data.catalog import load_catalog, norm_title, on_platforms
 from mini_imdb.recommend.diversify import diversify
 
-EMB_W = 0.5       # share of the embedding cosine; the rest is the word-count cosine
-YEAR_W = 0.2      # bonus of YEAR_W * exp(-|year gap| / YEAR_DECAY)
-YEAR_DECAY = 10.0
-POOL = 50         # candidates that diversity and quality re-rank
-STRATEGY = 'dpp'  # how diversity re-ranks them; this and DIVERSITY were picked by the eval's tuning half
-DIVERSITY = 0.05
-LANG_W = 0.05     # same original language
-TOPIC_W = 0.7     # Wikipedia topics: +0.045 held-out nDCG@10 over 3 splits, placebo +0.004 (results_collected_data.md)
-SERIES_W = 0.2    # same Wikidata series (Avengers 1 and 2): +0.012 held-out nDCG@10 over 3 splits
+NOTHING_SHARED = 'Similar story and themes'  # reason() when two titles share no name, genre or country
 # first production country -> language, where Wikidata has no original language
 BY_COUNTRY = {'India': 'Hindi', 'United States': 'English', 'United Kingdom': 'English', 'Canada': 'English',
               'Australia': 'English', 'South Korea': 'Korean', 'Japan': 'Japanese', 'France': 'French',
               'Spain': 'Spanish', 'Mexico': 'Spanish'}
-_VARIANT = re.compile(r'[\(\[][^\)\]]*(4k|uhd|tamil|telugu|hindi|malayalam|kannada|english|spanish|dub|subbed|'
+# what tells two listings of one film apart; not "Marvel's": Marvel's Daredevil is another title than Daredevil
+_VARIANT = re.compile(r"^marvel studios' |"
+                      r'[\(\[][^\)\]]*(4k|uhd|tamil|telugu|hindi|malayalam|kannada|english|spanish|dub|subbed|'
                       r'subtitled|version|extended cut)[^\)\]]*[\)\]]', re.I)
 
 
 class Recommender:
     def __init__(self, cat, counts: csr_matrix, emb: np.ndarray, emb_w=EMB_W, year_w=YEAR_W,
                  year_decay=YEAR_DECAY, langs=None, lang_w=LANG_W,
-                 topics: np.ndarray | None = None, topic_w=TOPIC_W, series=None, series_w=SERIES_W):
+                 topics: np.ndarray | None = None, topic_w=TOPIC_W, series=None, series_w=SERIES_W,
+                 liked: csc_matrix | None = None, liked_w=LIKED_W):
         self.cat = cat
         self.langs = np.array([None] * len(cat) if langs is None else langs, dtype=object)
         self.lang_code = pd.factorize(self.langs)[0]  # -1 = unknown; far faster to compare than the names
         self.lang_w = lang_w
         self.topics = None if topics is None else normalize(topics.astype(np.float32))  # zeros where a title has none
+        self.has_topics = None if topics is None else self.topics.any(axis=1)
         self.topic_w = topic_w
         self.series = [None] * len(cat) if series is None else series
         self.series_code, self.series_w = pd.factorize(np.array(self.series, dtype=object))[0], series_w  # -1 = none
+        self.liked, self.liked_w = liked, liked_w
         self.counts = normalize(counts.astype(np.float32))
         self.emb = normalize(emb.astype(np.float32))
         self.emb_w, self.year_w, self.year_decay = emb_w, year_w, year_decay
@@ -54,13 +54,14 @@ class Recommender:
         self.names = [norm_title(_VARIANT.sub('', t)) or t for t in cat.title]
 
     @classmethod
-    def load(cls, index_dir: str | Path = ROOT / 'data' / 'index') -> 'Recommender':
+    def load(cls, index_dir: str | Path = INDEX) -> 'Recommender':
         d = Path(index_dir)
         cat = load_catalog()
         if json.loads((d / 'ids.json').read_text()) != cat.id.tolist():
             raise RuntimeError('data/index is out of date: run python scripts/build_index.py')
         return cls(cat, load_npz(d / 'counts.npz'), np.load(d / 'bge.npy'), langs=original_languages(cat),
-                   topics=np.load(d / 'topics.npy') if (d / 'topics.npy').exists() else None, series=series_ids(cat))
+                   topics=np.load(d / 'topics.npy') if (d / 'topics.npy').exists() else None, series=series_ids(cat),
+                   liked=also_liked(cat))
 
     def content(self, rows, cols=slice(None)) -> np.ndarray:
         """Content similarity, shape (len(cols), len(rows))."""
@@ -75,7 +76,8 @@ class Recommender:
         code = self.lang_code
         same = (code[:, None] == code[rows][None, :]) & (code >= 0)[:, None]
         return self.content(rows) + bonus * np.exp(-gap / self.year_decay) + self.lang_w * same \
-            + self.topic_scores(rows) + self.series_w * self._same_series(rows)
+            + self.topic_scores(rows) + self.series_w * self._same_series(rows) \
+            + (0 if self.liked is None else self.liked_w * self.liked[:, rows].toarray())
 
     def _same_series(self, rows) -> np.ndarray:
         code = self.series_code
@@ -87,16 +89,11 @@ class Recommender:
         if self.topics is None:
             return 0.0
         cos = self.topics @ self.topics[rows].T
-        has = self.topics.any(axis=1)
+        has = self.has_topics
         if has.any():
             cos -= cos[has].mean(axis=0)
         cos[~has] = 0
         return self.topic_w * cos
-
-    def profile_scores(self, seed_ids) -> np.ndarray:
-        """Mean score of every row against the seeds, aligned to load_catalog() rows. Seeds are not removed."""
-        rows = [self.row[i] for i in seed_ids]
-        return self.scores(rows).mean(axis=1) if rows else np.zeros(len(self.ids), dtype=np.float32)
 
     def similar(self, id, k=10, types=None, platforms=None, diversity=DIVERSITY, quality_w=0.0, strategy=STRATEGY):
         """Up to k (id, score, reason). diversity 0..1 spreads the list out, quality_w 0..1 favours acclaimed titles."""
@@ -106,7 +103,7 @@ class Recommender:
         if types:
             keep &= self.cat.type.isin(types).to_numpy()
         if platforms:
-            keep &= self.cat.platforms.map(lambda p: not set(p).isdisjoint(platforms)).to_numpy()
+            keep &= on_platforms(self.cat, platforms)
         keep[q] = False
         pool, seen = [], {self._key(q)}
         for r in np.argsort(-rel, kind='stable'):
@@ -166,7 +163,9 @@ class Recommender:
             parts.append(f"both {', '.join(s.title() for s in g[:2])}")
         if (n := shared('countries')) and n[0] != 'United States':
             parts.append(f'both from {n[0]}')
-        text = ' · '.join(parts[:3]) or 'similar story and themes'
+        if not parts and self.liked is not None and self.liked[b, a] > 0:
+            parts.append('Liked by people with similar taste')
+        text = ' · '.join(parts[:3]) or NOTHING_SHARED
         return text[0].upper() + text[1:]
 
 
@@ -184,24 +183,40 @@ def _quality():
         return None
 
 
-def original_languages(cat, mapping=ROOT / 'data' / 'wikidata.parquet') -> list:
-    """Each row's original language from Wikidata, else from its first production country, else None."""
+def original_languages(cat, mapping=WIKIDATA) -> list:
+    """Each row's original language from Wikidata, else from its first production country, else None.
+    Wikidata lists several alphabetically ('English', 'Hindi'), so there the country's own comes first."""
     try:
         w = pd.read_parquet(mapping, columns=['id', 'original_language'])
     except (OSError, ValueError):
         w = pd.DataFrame(columns=['id', 'original_language'])
-    first = w.drop_duplicates('id').set_index('id').original_language.map(
-        lambda v: v[0] if v is not None and len(v) else None)
-    found = [first.get(i) for i in cat.id]
-    return [f if isinstance(f, str) else BY_COUNTRY.get(c[0] if len(c) else None)  # pandas may hold NaN, not None
-            for f, c in zip(found, cat.countries)]
+    listed = w.dropna().drop_duplicates('id').set_index('id').original_language.to_dict()
+    out = []
+    for i, countries in zip(cat.id, cat.countries):
+        found, local = listed.get(i, ()), BY_COUNTRY.get(countries[0] if len(countries) else None)
+        out.append(local if local in found or not len(found) else found[0])
+    return out
 
 
-def series_ids(cat, mapping=ROOT / 'data' / 'wikidata.parquet', extras=ROOT / 'data' / 'title_extras.parquet') -> list:
+def also_liked(cat, path=ALSO_LIKED) -> csc_matrix | None:
+    """[film, liked film] scores from scripts/also_liked.py, rows and columns as in cat; None without the file."""
+    try:
+        with np.load(path) as z:
+            films, score = z['films'], z['score']
+    except OSError:
+        return None
+    at = pd.Series(np.arange(len(cat)), cat.id).reindex(films)
+    known = at.notna().to_numpy()
+    at = at[known].to_numpy(int)
+    return csc_matrix((score[np.ix_(known, known)].ravel(), (np.repeat(at, len(at)), np.tile(at, len(at)))),
+                      shape=(len(cat),) * 2)
+
+
+def series_ids(cat, mapping=WIKIDATA, extras=TITLE_EXTRAS) -> list:
     """Each row's Wikidata series (scripts/title_extras.py), else None; all None without the files."""
     try:
         item = pd.read_parquet(mapping, columns=['id', 'wikidata_id']).drop_duplicates('id').set_index('id').wikidata_id
         series = pd.read_parquet(extras, columns=['wikidata_id', 'series_id']).set_index('wikidata_id').series_id
     except (OSError, ValueError):
         return [None] * len(cat)
-    return [s if isinstance(s, str) else None for s in cat.id.map(item).map(series)]
+    return [s if isinstance(s, str) and s not in NOT_SERIES else None for s in cat.id.map(item).map(series)]

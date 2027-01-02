@@ -5,7 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.config import INDEX
+from mini_imdb.data.catalog import load_catalog
 from mini_imdb.recommend.diversify import STRATEGIES, diversify
 
 
@@ -31,7 +32,7 @@ def test_diversify_skips_a_near_copy(strategy):
 
 @pytest.fixture(scope='module')
 def rec():
-    if not (ROOT / 'data' / 'index' / 'ids.json').exists():
+    if not (INDEX / 'ids.json').exists():
         pytest.skip('no data/index: run python scripts/build_index.py')
     from mini_imdb.recommend.similar import Recommender
     return Recommender.load()
@@ -70,10 +71,11 @@ def test_reason_without_shared_people(rec):
     assert all(reason for _, _, reason in rec.similar(bare))
 
 
-def test_profile_scores(rec, seed):
-    scores = rec.profile_scores([seed, load_catalog().id.iloc[1]])
-    assert scores.shape == (len(load_catalog()),) and np.isfinite(scores).all()
-    assert not rec.profile_scores([]).any()
+def test_scores_of_several_titles_equal_one_at_a_time(rec, seed):
+    rows = [rec.row[seed], 1]
+    together = rec.scores(rows)
+    assert together.shape == (len(load_catalog()), 2) and np.isfinite(together).all()
+    assert np.allclose(together, np.hstack([rec.scores([r]) for r in rows]), atol=1e-5)
 
 
 def test_fast(rec, seed):
@@ -92,7 +94,7 @@ def test_load_refuses_stale_index(tmp_path):
 
 
 def test_index_ids_match_catalogue():
-    path = ROOT / 'data' / 'index' / 'ids.json'
+    path = INDEX / 'ids.json'
     if not path.exists():
         pytest.skip('no data/index: run python scripts/build_index.py')
     assert json.loads(path.read_text()) == list(load_catalog().id)
@@ -114,6 +116,10 @@ def test_same_language_bonus_and_country_fallback(tmp_path):
     pd.DataFrame({'id': ['a', 'c'], 'original_language': [['Tamil'], []]}).to_parquet(tmp_path / 'w.parquet')
     langs = original_languages(cat, tmp_path / 'w.parquet')
     assert langs == ['Tamil', 'Hindi', 'English', None]  # Wikidata first, then the country, else unknown
+    pd.DataFrame({'id': ['a', 'c'], 'original_language': [['English', 'Hindi'], ['French', 'German']]}).to_parquet(
+        tmp_path / 'w.parquet')
+    # of several, the country's own language, else the first
+    assert original_languages(cat, tmp_path / 'w.parquet') == ['Hindi', 'Hindi', 'French', None]
     R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, langs=['Hindi', 'Hindi', None, None],
                     lang_w=0.1)
     assert R.scores([0])[:, 0].round(3).tolist() == [1.1, 1.1, 1.0, 1.0]  # unknown never matches unknown
@@ -141,13 +147,29 @@ def test_topics_reward_overlap_and_missing_ones_are_neutral(tmp_path):
     assert np.allclose(V[0], V[1]) and not np.allclose(V[0], V[2])
 
 
+def test_films_the_same_people_like(tmp_path):
+    from scipy.sparse import csr_matrix
+    from mini_imdb.recommend.similar import NOTHING_SHARED, Recommender, also_liked
+    cat = pd.DataFrame({'id': list('abcd'), 'title': list('ABCD'), 'year': [2000] * 4, 'type': ['Movie'] * 4,
+                        **{c: [[]] * 4 for c in ('genres', 'countries', 'cast', 'directors')}})
+    np.savez(tmp_path / 'liked.npz', films=['a', 'b', 'c', 'gone'],
+             score=np.array([[0, 1, .5, 1], [1, 0, -.5, 1], [.5, -.3, 0, 1], [1] * 4]))
+    liked = also_liked(cat, tmp_path / 'liked.npz')
+    R = Recommender(cat, csr_matrix(np.ones((4, 1))), np.ones((4, 2)), year_w=0, liked=liked)
+    for_b = R.scores([1])[:, 0]
+    assert for_b[0] > for_b[3] > for_b[2]  # A yes, D not in the chats, C less than people like C anyway
+    assert R.reason(1, 0) == 'Liked by people with similar taste' and R.reason(1, 2) == R.reason(1, 3) == NOTHING_SHARED
+    assert also_liked(cat, tmp_path / 'none.npz') is None
+
+
 def test_same_series_is_rewarded_and_named(tmp_path):
     from scipy.sparse import csr_matrix
     from mini_imdb.recommend.similar import Recommender, series_ids
     cat = pd.DataFrame({'id': ['a', 'b', 'c'], 'title': list('ABC'), 'year': [2000] * 3, 'type': ['Movie'] * 3,
                         **{c: [[], [], []] for c in ('directors', 'cast', 'genres', 'countries')}})
-    pd.DataFrame({'id': ['a', 'b'], 'wikidata_id': ['Q1', 'Q2']}).to_parquet(tmp_path / 'w.parquet')
-    pd.DataFrame({'wikidata_id': ['Q1', 'Q2'], 'series_id': ['Q9', 'Q9']}).to_parquet(tmp_path / 'x.parquet')
+    pd.DataFrame({'id': ['a', 'b', 'c'], 'wikidata_id': ['Q1', 'Q2', 'Q3']}).to_parquet(tmp_path / 'w.parquet')
+    # the last is a critics' list, not a series
+    pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3'], 'series_id': ['Q9', 'Q9', 'Q26705935']}).to_parquet(tmp_path / 'x.parquet')
     series = series_ids(cat, tmp_path / 'w.parquet', tmp_path / 'x.parquet')
     assert series == ['Q9', 'Q9', None] and series_ids(cat, tmp_path / 'none.parquet') == [None] * 3
     R = Recommender(cat, csr_matrix(np.ones((3, 1))), np.ones((3, 2)), year_w=0, series=series, series_w=0.2)

@@ -17,11 +17,9 @@ import pandas as pd
 import requests
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
+from mini_imdb.config import DATASET_USER_AGENT as UA, RAW, SPARQL, WIKIDATA
+from mini_imdb.data.catalog import load_catalog, norm_title
 
-UA = 'mini-imdb-dataset/1.0 (portfolio project; contact via GitHub)'
-RAW = ROOT / 'data' / 'raw'
-SPARQL = 'https://query.wikidata.org/sparql'
 FILM_TYPES = 'Q11424 Q506240 Q202866 Q93204 Q24862 Q29168811 Q226730 Q17517379 Q24856 Q20650540 Q18011172'
 SHOW_TYPES = 'Q5398426 Q581714 Q1259759 Q117467246 Q63952888 Q526877 Q15416'
 LANG = 'FILTER(lang(?n) IN ("en", "mul"))'  # many Wikidata names now exist only as "mul"
@@ -285,7 +283,7 @@ def enrich(qids) -> pd.DataFrame:
     return df
 
 
-def build_wikidata(out=ROOT / 'data' / 'wikidata.parquet') -> pd.DataFrame:
+def build_wikidata(out=WIKIDATA) -> pd.DataFrame:
     cat = load_catalog()
     movie_years = cat.year[cat.type == 'Movie']
     years = {y + d for y in movie_years for d in (-1, 0, 1)}

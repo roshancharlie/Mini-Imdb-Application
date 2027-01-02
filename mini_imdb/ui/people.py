@@ -2,7 +2,7 @@
 import gradio as gr
 import pandas as pd
 
-from mini_imdb.ui.common import TYPES
+from mini_imdb.ui.common import MISSING, TYPES
 
 
 NO_PEOPLE = '⚠️ Cast and crew data is not available in this install.'
@@ -25,7 +25,13 @@ def credits_choices(title_id):
         PEOPLE_NAMES[c['qid']] = c['name']
         roles.setdefault(c['qid'], {})[c['role']] = None
     return gr.Dropdown(choices=[(f"{PEOPLE_NAMES[q]} · {', '.join(r)}", q) for q, r in roles.items()], value=None,
-                       info=None if roles else 'No cast or crew found for this title.')
+                       info=None if roles else no_cast(people))
+
+
+def no_cast(people):
+    if not people.MAPPING.exists():
+        return MISSING.format(what='Cast and crew data', cmd='python scripts/download_describe.py')
+    return "No cast or crew found for this title, or Wikidata can't be reached right now."
 
 
 def suggest_people(data: gr.KeyUpData):
@@ -116,6 +122,7 @@ def filmography_view(person):
 
 
 def build_tab():
+    gr.Markdown("An actor's or director's films and shows from around the world, and where to watch the ones we have.")
     who = gr.Dropdown(label='Actor or director', choices=[], filterable=True, info='Type at least 2 letters')
     who.key_up(suggest_people, None, who, trigger_mode='always_last', show_progress='hidden')
     filmography_view(who)

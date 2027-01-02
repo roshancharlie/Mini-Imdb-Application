@@ -18,15 +18,9 @@ from scipy.sparse import vstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
-from mini_imdb.data.catalog import ROOT
+from mini_imdb.config import (MODELS, TEACHER_CACHE as CACHE, TEACHER_CHUNK as CHUNK, TEACHER_SENTENCES as SENTENCES,
+                              TEACHERS)
 
-CACHE = ROOT / 'data' / 'raw' / 'teacher'
-MODELS = ROOT / 'data' / 'models'
-# name: (model, tokenizer, minutes of labelling at most)
-TEACHERS = {'reviews': ('aychang/roberta-base-imdb', 'FacebookAI/roberta-base', 28),
-            'sentences': ('distilbert/distilbert-base-uncased-finetuned-sst-2-english',) * 2 + (14,)}
-CHUNK = {'reviews': 512, 'sentences': 4096}
-SENTENCES = 120_000
 PLAIN = 'gold only (IMDb train)'
 
 
@@ -183,7 +177,7 @@ def train_variants(variants: dict, dev_sets, test: dict) -> tuple[dict, dict, di
         for C in (1, 4, 16):
             for alpha in ((0.1, 0.5, 1.5) if pool is not None and len(tune_gold) else (1,)):
                 m = fit(vec, tune_gold, pool, C, alpha)
-                # long and short text count equally: users paste both
+                # long and short text count equally: the app gets both
                 scores[C, alpha] = np.mean([m.score(vec.transform(d.text), d.label) for d in dev_sets])
         C, alpha = max(scores, key=scores.get)
         vec = vectorize(full_gold, pool)

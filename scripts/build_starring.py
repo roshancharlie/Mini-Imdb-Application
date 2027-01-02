@@ -11,13 +11,10 @@ import re
 
 import pandas as pd
 
+from mini_imdb.config import STARRING as OUT, STARRING_BATCH as BATCH, WIKI_PAGES, WIKIDATA as MAPPING
 from mini_imdb.data import wikidata
-from mini_imdb.data.catalog import ROOT
 
-OUT = ROOT / 'data' / 'starring.parquet'
-MAPPING = ROOT / 'data' / 'wikidata.parquet'
 WIKI = re.compile(r'[a-z]{2,3}(-[a-z]+)*')  # a Wikipedia language code; it goes into the query
-BATCH = 150  # titles per query: well inside the query service's size and time limits
 
 
 def _key(title: str) -> str:
@@ -70,7 +67,7 @@ def with_film_ids(out: pd.DataFrame) -> pd.DataFrame:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pages', default=str(ROOT / 'data' / 'wiki_pages.parquet'))
+    parser.add_argument('--pages', default=str(WIKI_PAGES))
     args = parser.parse_args(argv)
     pages = pd.read_parquet(args.pages)
     out = with_film_ids(build(pages.dropna(subset=['id'])))

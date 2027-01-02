@@ -5,9 +5,9 @@ from urllib.parse import quote
 
 import mwparserfromhell
 
+from mini_imdb.config import WIKIPEDIA_API as API
 from mini_imdb.data.wikidata import fetch
 
-API = 'https://en.wikipedia.org/w/api.php'
 SECTIONS = {'plot_text':  # not 'plot': that name hides pandas' DataFrame.plot
             r'plot( summary)?|premise|synopsis|storyline|summary',
             'reception': r'(critical )?(reception|response)|critical reaction|reviews',

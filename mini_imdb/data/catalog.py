@@ -1,13 +1,14 @@
 """The catalogue: Netflix, Prime Video and Disney+ titles merged into one row per film or show."""
 import re
+import threading
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[2]
-SOURCES = {'Netflix': 'netflix_titles.csv', 'Prime Video': 'amazon_prime_titles.csv', 'Disney+': 'disney_plus_titles.csv'}
+from mini_imdb.config import DATASET, SOURCES
 
 _GENRE_FIXES = {'dramas': 'drama', 'comedies': 'comedy', 'thrillers': 'thriller', 'documentaries': 'documentary',
                 'romantic': 'romance', 'horror movies': 'horror', 'action-adventure': 'action & adventure',
@@ -24,6 +25,17 @@ _GENERIC = {'', 'shows', 'movies', 'tv'}
 # Prime Video's own test uploads, left in its title list ('Gamma smoke test', 'ACT 2 - Title after removing 1C')
 _TEST_TITLE = re.compile(r'\b1C\b|_test|test_|tombstonetest|^sslm|^movie10[xy]$|smoke test|qa test|curation testing|'
                          r'^projectun|validation check capi|multiple test \d|^testing title|^dmec and other$|^image test$', re.I)
+
+
+def once(load):
+    """lru_cache for a loader without arguments, where a second thread waits instead of loading it all again."""
+    cached, lock = lru_cache(maxsize=1)(load), threading.Lock()
+
+    def get():
+        with lock:
+            return cached()
+    get.cache_clear = cached.cache_clear
+    return get
 
 
 def _fold_latin_accents(t: str) -> str:
@@ -43,6 +55,11 @@ def norm_title(title: str) -> str:
     if m:
         t = f'{m.group(2)} {m.group(1)}'
     return re.sub(r'[^0-9a-z\u0900-\u097f]+', ' ', t).strip()
+
+
+def on_platforms(cat: pd.DataFrame, platforms) -> np.ndarray:
+    """Which rows stream on any of these services."""
+    return np.array([not set(p).isdisjoint(platforms) for p in cat.platforms], bool)
 
 
 def canon_genre(genre: str) -> str:
@@ -74,7 +91,7 @@ def is_test_upload(title: str, cast: list[str]) -> bool:
 def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
     """One row per title. `id` is stable, `key` (norm_title|year|type) is the join key; list columns hold strings.
     `duration_min` is NaN for shows, `seasons` for movies."""
-    d = Path(dataset_dir) if dataset_dir else ROOT / 'dataset'
+    d = Path(dataset_dir) if dataset_dir else DATASET
     frames = []
     for platform, fname in SOURCES.items():
         f = pd.read_csv(d / fname)
@@ -86,10 +103,11 @@ def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
     raw['key'] = raw['title'].map(norm_title) + '|' + raw['year'].astype(str) + '|' + raw['type']
     raw['description'] = raw['description'].fillna('')
     raw['_dlen'] = raw['description'].str.len()
-    # keep the row with the longest description; take the union of platforms
+    # keep the row with the longest description; take the union of platforms and of their age ratings
     platforms = raw.groupby('key')['platform'].agg(lambda s: sorted(set(s)))
     cat = raw.sort_values('_dlen', ascending=False).drop_duplicates('key').set_index('key')
     cat['platforms'] = platforms
+    cat['age_ratings'] = raw.groupby('key')['rating'].agg(lambda s: sorted(set(s.dropna())))  # services can disagree
     cat = cat.reset_index().sort_values(['title', 'year']).reset_index(drop=True)
 
     dur = cat['duration'].fillna('')
@@ -107,5 +125,5 @@ def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
     # after the ids, so dropping rows changes no other title's id
     cat = cat[[not is_test_upload(t, c) for t, c in zip(cat['title'], cat['cast'])]].reset_index(drop=True)
     cols = ['id', 'title', 'year', 'type', 'genres', 'genres_raw', 'description', 'cast', 'directors', 'countries',
-            'age_rating', 'duration_min', 'seasons', 'platforms', 'key']
+            'age_rating', 'age_ratings', 'duration_min', 'seasons', 'platforms', 'key']
     return cat[cols]

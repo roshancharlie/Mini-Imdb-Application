@@ -9,9 +9,9 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.config import MOOD_SCORES as PATH
+from mini_imdb.data.catalog import load_catalog
 
-PATH = ROOT / 'data' / 'models' / 'mood.parquet'
 GENRES = {
     'light': {'comedy', 'kids', 'parody', 'romantic comedy', 'stand-up comedy & talk shows'},
     'tense': {'thriller', 'horror'},
@@ -52,10 +52,9 @@ def _similarity(path):
 def mood_scores(cat: pd.DataFrame | None = None) -> pd.DataFrame:
     """Columns id, light, tense, dark, uplifting; one row per row of cat, in its order."""
     cat = load_catalog() if cat is None else cat
-    genres = cat.genres.map(set)
     out = pd.DataFrame({'id': cat.id.to_numpy()})
     for mood, wanted in GENRES.items():
-        out[mood] = genres.map(lambda g: float(bool(g & wanted))).to_numpy()
+        out[mood] = np.array([not wanted.isdisjoint(g) for g in cat.genres], float)
     if PATH.exists():
         sims = _similarity(PATH).reindex(out.id).fillna(0)
         for mood in GENRES:

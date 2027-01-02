@@ -75,3 +75,53 @@ def test_votes_break_ties(tmp_path, monkeypatch):
         tmp_path / 'data' / 'ratings.parquet')
     monkeypatch.setattr(autocomplete, 'ROOT', tmp_path)
     assert TitleIndex().suggest('loving')[0][0] == same.id.iloc[-1]
+
+
+def test_first_letters_lean_on_votes(tmp_path, monkeypatch):
+    cat = load_catalog()
+    wanted = cat.id[cat.title == 'Inception'].iloc[0]
+    (tmp_path / 'data').mkdir()
+    pd.DataFrame({'id': cat.id, 'num_votes': np.where(cat.id == wanted, 10 ** 6, 10)}).to_parquet(
+        tmp_path / 'data' / 'ratings.parquet')
+    monkeypatch.setattr(autocomplete, 'ROOT', tmp_path)
+    assert TitleIndex().suggest('i')[0][0] == wanted
+
+
+def test_other_names(tmp_path, monkeypatch):
+    cat = load_catalog()
+    show = cat[cat.title == 'La casa de papel'].iloc[0]
+    (tmp_path / 'data' / 'describe').mkdir(parents=True)
+    pd.DataFrame({'title': ['Money Heist'], 'streaming_id': [show.id], 'wikidata_id': ['Q1']}).to_parquet(
+        tmp_path / 'data' / 'describe' / 'titles.parquet')
+    monkeypatch.setattr(autocomplete, 'ROOT', tmp_path)
+    index = TitleIndex()
+    for query in ('money heist', 'mony heist', 'money hei'):
+        found_id, label = index.suggest(query)[0]
+        assert found_id == show.id and label.startswith(f'La casa de papel ({show.year}) · Money Heist · TV Show')
+    found = [i for i, _ in index.suggest('la casa de papel', limit=5)]
+    assert found[0] == show.id and len(set(found)) == len(found) <= 5
+
+
+def test_no_other_names_without_the_download(tmp_path, monkeypatch):
+    monkeypatch.setattr(autocomplete, 'ROOT', tmp_path)
+    index = TitleIndex()
+    assert not index.other.any() and len(index.ids) == len(load_catalog())
+
+
+@pytest.mark.parametrize('query, expected', [
+    ('himym', 'How I Met Your Mother'),
+    ('ZNMD', 'Zindagi Na Milegi Dobara'),
+    ('ddlj', 'Dilwale Dulhania Le Jayenge'),
+])
+def test_initials(index, query, expected):
+    assert titles(index, query)[0] == expected
+
+
+def test_initials_skip_the_and_the_subtitle(index):
+    assert titles(index, 'tlotr')[0].startswith('The Lord of the Rings')
+    assert any(t.startswith('The Lord of the Rings') for t in titles(index, 'lotr')[:3])
+
+
+def test_initials_leave_words_alone(index):
+    assert not {'war', 'her', 'the', 'red'} & index.initials.keys()
+    assert 'How I Met Your Mother' not in titles(index, 'himym', types=['Movie'])

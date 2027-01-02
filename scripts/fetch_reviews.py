@@ -11,11 +11,9 @@ import tarfile
 import pandas as pd
 import requests
 
-from mini_imdb.data.catalog import ROOT
+from mini_imdb.config import RATINGS, RAW, REVIEWS as OUT, REVIEWS_URL as URL, USER_AGENT
 
-URL = 'https://ai.stanford.edu/~amaas/data/sentiment/aclImdb_v1.tar.gz'
-TAR = ROOT / 'data' / 'raw' / 'aclimdb' / 'aclImdb_v1.tar.gz'
-OUT = ROOT / 'data' / 'reviews.parquet'
+TAR = RAW / 'aclimdb' / 'aclImdb_v1.tar.gz'
 
 
 def download():
@@ -23,7 +21,7 @@ def download():
         return
     TAR.parent.mkdir(parents=True, exist_ok=True)
     part = TAR.with_suffix('.part')
-    with requests.get(URL, stream=True, timeout=60, headers={'User-Agent': 'mini-imdb/2.0 (portfolio project)'}) as r:
+    with requests.get(URL, stream=True, timeout=60, headers={'User-Agent': USER_AGENT}) as r:
         r.raise_for_status()
         with open(part, 'wb') as f:
             for chunk in r.iter_content(1 << 20):
@@ -56,9 +54,8 @@ def main():
     df = parse(TAR)
     df.to_parquet(OUT, index=False)
     print(f'{len(df)} reviews, {df.imdb_id.nunique()} titles -> {OUT}')
-    ratings = ROOT / 'data' / 'ratings.parquet'
-    if ratings.exists():
-        ids = pd.read_parquet(ratings).imdb_id
+    if RATINGS.exists():
+        ids = pd.read_parquet(RATINGS).imdb_id
         print(f'catalogue titles with >= 1 offline review: {ids.isin(set(df.imdb_id)).sum()} of {ids.notna().sum()} with an imdb_id')
 
 

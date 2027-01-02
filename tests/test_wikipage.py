@@ -65,7 +65,7 @@ def test_network_errors_are_not_cached(monkeypatch):
     def down(**_):
         raise requests.ConnectionError('offline')
     monkeypatch.setattr(wikipage, '_query', down)
-    assert wikipage.lookup('heat-1995', 'Heat', 1995, 'Movie') == {}
+    assert wikipage.lookup('heat-1995', 'Heat', 1995, 'Movie') == {'offline': True}
     monkeypatch.setattr(wikipage, '_query', fake_api({'Heat 1995 film': [
         {'index': 1, 'title': 'Heat (1995 film)', 'extract': 'Heat is a 1995 film.'}]}))
     assert wikipage.lookup('heat-1995', 'Heat', 1995, 'Movie')['url']

@@ -9,10 +9,10 @@ A title with no IMDb match counts as v = 0, so WR = C, placed at C's percentile 
 """
 import pandas as pd
 
+from mini_imdb.config import GEM_MIN_VOTES, GEM_QUANTILE
 from mini_imdb.data.catalog import canon_genre, load_catalog
 from mini_imdb.data.ratings import load_ratings
 
-GEM_QUANTILE, GEM_MIN_VOTES = 0.75, 1000
 COLUMNS = ['id', 'title', 'year', 'imdb_rating', 'num_votes', 'score', 'platforms']
 
 
@@ -62,6 +62,6 @@ def acclaimed(k: int = 20, type: str | None = None, genre: str | None = None, de
         keep &= d['countries'].map(lambda cs: country in cs)
     if platform:
         keep &= d['platforms'].map(lambda ps: platform in ps)
-    top = d[keep].assign(length=d['title'].str.len()).sort_values(['score', 'num_votes', 'length'],
-                                                                  ascending=[False, False, True])
+    top = d[keep].assign(length=lambda t: t['title'].str.len()).sort_values(['score', 'num_votes', 'length'],
+                                                                            ascending=[False, False, True])
     return top.drop_duplicates('imdb_id').head(k)[COLUMNS].reset_index(drop=True)

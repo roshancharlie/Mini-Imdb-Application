@@ -5,9 +5,8 @@ from functools import lru_cache
 import numpy as np
 from scipy.sparse import csr_matrix
 
-from mini_imdb.data.catalog import ROOT
+from mini_imdb.config import SENTIMENT_MODEL as MODEL
 
-MODEL = ROOT / 'data' / 'models' / 'sentiment.npz'
 _TOKEN = re.compile(r'(?u)\b\w\w+\b')  # sklearn's default token pattern
 # contrast words split too: "the acting was wooden but the music was lovely" holds two opinions
 _CLAUSE = re.compile(r'(?<=[.!?])\s+|[;\n]|\b(?:but|however|although|though|whereas|while|yet)\b', re.I)

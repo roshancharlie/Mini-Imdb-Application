@@ -3,9 +3,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from mini_imdb.data.catalog import ROOT
-
-PATH = ROOT / 'data' / 'reviews.parquet'
+from mini_imdb.config import REVIEWS as PATH
 
 
 @lru_cache(maxsize=1)

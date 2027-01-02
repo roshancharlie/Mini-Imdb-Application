@@ -16,8 +16,9 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mini_imdb.config import DATA, EXPAND_TARGET as TARGET  # noqa: E402
 from mini_imdb.data import wikidata  # noqa: E402
-from mini_imdb.data.catalog import ROOT, load_catalog  # noqa: E402
+from mini_imdb.data.catalog import load_catalog  # noqa: E402
 from mini_imdb.data.wikidata import FILM_TYPES, SHOW_TYPES, sparql  # noqa: E402
 
 try:
@@ -47,7 +48,6 @@ except ImportError:  # copy of people.py at 26e85d5 (feature/people-data), for b
             return sorted(countries)[0]
         return 'English cinema' if english else ''
 
-TARGET = 100_000
 SHOWS = set(SHOW_TYPES.split())
 TYPES = [t for t in FILM_TYPES.split() + SHOW_TYPES.split() if t not in ('Q24856', 'Q18011172')]  # series, unmade
 QID = re.compile(r'Q\d+')
@@ -315,7 +315,7 @@ def save(data: Path, facts, hop, catalogue, infobox=frozenset()):
     return titles, people
 
 
-def main(data=ROOT / 'data'):
+def main(data=DATA):
     start = time.monotonic()
     wikidata._throttle = _half_rate
     catalogue = catalogue_map(pd.read_parquet(data / 'wikidata.parquet'), load_catalog())

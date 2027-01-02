@@ -6,7 +6,7 @@ import pandas as pd
 from scipy.sparse import csr_matrix
 from sklearn.feature_extraction.text import CountVectorizer
 
-_K1, _B = 1.2, 0.75  # the usual BM25 settings
+from mini_imdb.config import BM25_B as _B, BM25_K1 as _K1
 
 
 def build(texts: pd.Series, path: Path) -> None:

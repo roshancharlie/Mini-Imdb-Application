@@ -47,6 +47,7 @@ def test_acclaimed_filters(rated):
     assert len(out) and (rows.type == 'Movie').all() and rows.year.between(2010, 2019).all()
     assert all('drama' in g for g in rows.genres) and all('India' in c for c in rows.countries)
     assert all('Netflix' in p for p in rows.platforms)
+    assert quality.acclaimed(type='Movie', genre='no such genre').empty
     gems = quality.acclaimed(k=50, hidden_gems=True)
     assert len(gems) and (gems.num_votes >= quality.GEM_MIN_VOTES).all()
     assert gems.num_votes.median() < r.num_votes.quantile(0.75)
