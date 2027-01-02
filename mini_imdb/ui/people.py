@@ -122,6 +122,7 @@ def filmography_view(person):
 
 
 def build_tab():
+    gr.Markdown("An actor's or director's films and shows from around the world, and where to watch the ones we have.")
     who = gr.Dropdown(label='Actor or director', choices=[], filterable=True, info='Type at least 2 letters')
     who.key_up(suggest_people, None, who, trigger_mode='always_last', show_progress='hidden')
     filmography_view(who)

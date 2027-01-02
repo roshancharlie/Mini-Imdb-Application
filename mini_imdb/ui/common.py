@@ -67,6 +67,10 @@ def rating_text(i: str) -> str:
     return ''
 
 
+def where_to_watch(i: str) -> str:
+    return f"**{', '.join(catalog().loc[i].platforms)}** {rating_text(i)}"
+
+
 @lru_cache(maxsize=None)
 def starters(type_filter='All') -> list[tuple[str, str]]:
     """(label, id) of ten well-known titles, for a title box nobody has typed in yet."""
@@ -84,7 +88,7 @@ def suggest_liked(data: gr.KeyUpData):
     t = missing.describe._index()[0].loc[found[1]]
     year = f' ({t.year:.0f})' if pd.notna(t.year) else ''
     hits = [(lab, i) for i, lab in search_index().suggest(data.input_value, limit=9)]
-    return gr.Dropdown(choices=[(f'{t.title}{year} · {t.type} · not streaming here', t.wikidata_id), *hits])
+    return gr.Dropdown(choices=[(f'{t.title}{year} · {t.type} · not on the three services', t.wikidata_id), *hits])
 
 
 def suggest(data: gr.KeyUpData, type_filter='All'):
@@ -102,6 +106,6 @@ def card_list(rows, start=1) -> str:
     out = []
     for n, (i, _, reason) in enumerate(rows, start):
         r = catalog().loc[i]
-        out.append(f"**{n}. {r.title}** ({r.year}) · {r.type} · {', '.join(r.platforms)} {rating_text(i)}  \n"
+        out.append(f"**{n}. {r.title}** ({r.year}) · {r.type}  \n{where_to_watch(i)}  \n"
                    f"<small>{', '.join(r.genres)} — {reason}</small>")
     return '\n\n'.join(out)

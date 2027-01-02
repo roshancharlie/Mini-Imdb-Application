@@ -91,6 +91,8 @@ def test_tab_text(small, monkeypatch):
     assert '**2. Robo** (2001)' in md and '[Wikipedia](https://en.wikipedia.org/wiki/Robo)' in md
     assert '**3. Goal** · Movie' in md and 'sports film' in md  # no year and no summary
     assert '**3. ' not in tab.describe_md('a robot', 'All', False, k=2)
+    describe._index()[0].loc[0, 'summary'] = 'A robot.\n\nIt cooks.'
+    assert 'A robot. It cooks.' in tab.describe_md('a robot', 'All', False)  # a blank line would split the card
     assert tab.describe_md('', 'All', False).startswith('_Describe')
 
     def missing():

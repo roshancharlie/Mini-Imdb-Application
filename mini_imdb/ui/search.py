@@ -18,9 +18,10 @@ def show_title(i):
     if not i:
         return ''
     r = catalog().loc[i]
-    details = (f"## {r.title} ({r.year})\n{r.type} · {', '.join(r.genres)} · {' / '.join(r.age_ratings)} "
+    details = (f"## {r.title} ({r.year})\n**Where to watch (late 2021):** {', '.join(r.platforms)}\n\n"
+               f"{r.type} · {', '.join(r.genres)} · {' / '.join(r.age_ratings)} "
                f"{'· %d min' % r.duration_min if pd.notna(r.duration_min) else ''} {rating_text(i)}\n\n"
-               f"**Where to watch (late 2021):** {', '.join(r.platforms)}\n\n{r.description}\n\n"
+               f"{r.description}\n\n"
                f"**Director:** {', '.join(r.directors) or '—'}  \n**Cast:** {', '.join(r.cast[:8]) or '—'}")
     return details
 
@@ -94,38 +95,39 @@ def described_notice(text, type_filter='All', platforms=None):
 
 
 def build_tab(demo):
-    with gr.Row():
-        query = gr.Dropdown(label='Title', choices=[], filterable=True, scale=3, info='Start typing; typos are fine')
-        type_f = gr.Radio(TYPES, value='All', label='Type', scale=1)
-    notice = gr.Markdown()
+    gr.Markdown(f'Look up a title to see where to watch it, what it is about, similar titles, reviews and cast. Covers the '
+                f'{len(catalog()):,} that were on Netflix, Prime Video or Disney+ in late 2021.')
+    query = gr.Dropdown(label='Title', choices=[], filterable=True, info='Start typing; typos are fine')
+    with gr.Accordion('Filters: type, and where the similar titles are', open=False), gr.Row():
+        type_f = gr.Radio(TYPES, value='All', label='Type')
+        plat_f = gr.CheckboxGroup(PLATFORMS, label='Similar titles only on')
+        diversity = gr.Slider(0, 0.5, value=DIVERSITY, step=0.05, label='More variety in "You may also like"')
+    notice = gr.Markdown(elem_classes='cards')
     ask = gr.Button('Search by description instead', visible=False, size='sm')
     typed = gr.State('')  # the box empties on blur, so the button and the filters read what was typed from here
-    with gr.Row():
-        plat_f = gr.CheckboxGroup(PLATFORMS, label='Only on (optional)')
-        diversity = gr.Slider(0, 0.5, value=DIVERSITY, step=0.05, label='More variety in "You may also like"')
-    with gr.Row():
-        poster_img = gr.Image(label='Poster', height=360, scale=1, show_label=False, visible=False)
-        details = gr.Markdown(scale=3)
-    gr.Markdown('### You may also like')
-    recs = gr.Markdown()
-    page = gr.State(1)
-    with gr.Row():
-        prev_btn = gr.Button('← Previous', size='sm', scale=0)
-        page_label = gr.Markdown()
-        next_btn = gr.Button('Next →', size='sm', scale=0)
-    gr.Markdown('### What reviewers say')
-    with gr.Row():
-        with gr.Column():
-            gr.Markdown('#### 👍 Top positive reviews')
-            pos_reviews = gr.Markdown()
-        with gr.Column():
-            gr.Markdown('#### 👎 Top critical reviews')
-            neg_reviews = gr.Markdown()
-    gr.Markdown('### Cast and crew filmography')
-    credit = gr.Dropdown(label='Director or actor in this title', choices=[])
-    filmography_view(credit)
+    with gr.Column(visible=False) as result:  # nothing to show until a title is picked
+        with gr.Row():
+            poster_img = gr.Image(label='Poster', height=360, scale=1, show_label=False, visible=False)
+            details = gr.Markdown(scale=3)
+        gr.Markdown('### You may also like')
+        recs = gr.Markdown(elem_classes='cards')
+        page = gr.State(1)
+        with gr.Row():
+            prev_btn = gr.Button('← Previous', size='sm', scale=0, min_width=100)
+            page_label = gr.Markdown()
+            next_btn = gr.Button('Next →', size='sm', scale=0, min_width=100)
+        gr.Markdown('### What reviewers say')
+        with gr.Row():
+            with gr.Column():  # columns, as they stack in a narrow window
+                pos_reviews = gr.Markdown()
+            with gr.Column():
+                neg_reviews = gr.Markdown()
+        gr.Markdown('### Cast and crew filmography')
+        credit = gr.Dropdown(label='Director or actor in this title', choices=[])
+        filmography_view(credit)
     gr.on([demo.load, type_f.change], lambda t, q: gr.Dropdown() if q else gr.Dropdown(choices=starters(t)),
           [type_f, query], query, show_progress='hidden')
+    query.change(lambda i: gr.Column(visible=bool(i)), query, result, show_progress='hidden')
     query.change(show_title, query, details)
     query.change(credits_choices, query, credit)
     # always_last: only the newest keystroke is answered, so stale replies can't pile up and undo a pick

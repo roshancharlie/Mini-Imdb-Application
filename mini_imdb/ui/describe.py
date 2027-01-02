@@ -5,7 +5,7 @@ import gradio as gr
 import pandas as pd
 
 from mini_imdb.config import UNSURE_GAP
-from mini_imdb.ui.common import MISSING, TYPES, catalog, rating_text, types_arg
+from mini_imdb.ui.common import MISSING, TYPES, types_arg, where_to_watch
 
 EXAMPLES = ['a detective hunts a serial killer in Mumbai', 'a robot learns what friendship is',
             'a small-town team nobody believes in wins the championship']
@@ -22,20 +22,22 @@ def describe_md(text, type_filter, streaming, known=True, decade='Any', country=
         return MISSING.format(what='The description search', cmd='pip install -r requirements.txt && python scripts/download_describe.py')
     out = []
     if len(found) >= 10 and found.score.iat[0] - found.score.iat[9] < UNSURE_GAP:
-        when = ', or pick a decade under “Released around”' if decade == 'Any' else ''
+        when = ', or pick a decade in the filters, under “Released around”' if decade == 'Any' else ''
         out.append(f'_Several titles could fit. Try adding a name or a place{when}._')
     for n, r in enumerate(found.itertuples(), 1):
         year = f' ({int(r.year)})' if pd.notna(r.year) else ''
-        where = f"{', '.join(catalog().loc[r.id].platforms)} {rating_text(r.id)}" if pd.notna(r.id) else 'not in the streaming lists'
-        about = f"{r.summary} [Wikipedia]({r.wikipedia_url})" if pd.notna(r.summary) else ', '.join(r.genres)
-        out.append(f'**{n}. {r.title}**{year} · {r.type} · {where}  \n<small>{about}</small>')
+        where = where_to_watch(r.id) if pd.notna(r.id) else 'Not on Netflix, Prime Video or Disney+ in late 2021'
+        about = f"{' '.join(r.summary.split())} [Wikipedia]({r.wikipedia_url})" if pd.notna(r.summary) else ', '.join(r.genres)
+        out.append(f'**{n}. {r.title}**{year} · {r.type}  \n{where}  \n<small>{about}</small>')
     return '\n\n'.join(out) or '_Nothing matched these filters._'
 
 
 def build_tab():
     from mini_imdb.search.describe import country_menu
+    gr.Markdown("Can't remember the name? Describe the story. This searches over 200,000 films and shows, streaming or not.")
     text = gr.Textbox(label='What is it about?', placeholder=EXAMPLES[0], info='A sentence works better than single words')
-    with gr.Row():
+    button = gr.Button('Find', variant='primary')
+    with gr.Accordion('Filters: type, streaming, decade, country', open=False), gr.Row():
         kind = gr.Radio(TYPES, value='All', label='Type')
         streaming = gr.Checkbox(label='Only on Netflix, Prime Video or Disney+')
         known = gr.Checkbox(label='Prefer well-known titles', value=True)
@@ -44,9 +46,8 @@ def build_tab():
         countries = country_menu()
         country = gr.Dropdown(['Any'] + countries, value='Any', label='Made in', visible=bool(countries),
                               info='Leave it if unsure')
-        button = gr.Button('Find', variant='primary')
     gr.Examples(EXAMPLES, text)
-    out = gr.Markdown()
+    out = gr.Markdown(elem_classes='cards')
     more = gr.Button('Show ten more', visible=False)
     inputs = [text, kind, streaming, known, decade, country]
     gr.on([text.submit, button.click, kind.change, streaming.change, known.change, decade.change, country.change],

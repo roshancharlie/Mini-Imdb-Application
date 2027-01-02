@@ -4,7 +4,7 @@ import pandas as pd
 
 from mini_imdb.data.catalog import load_catalog
 from mini_imdb.ui.common import (INDEX_ERRORS, MISSING, NO_INDEX, PLATFORMS, TYPES, card_list, catalog, recommender,
-                                 starters, suggest_liked, types_arg)
+                                 starters, suggest_liked, types_arg, where_to_watch)
 
 MOODS = ['any', 'light', 'tense', 'dark', 'uplifting']
 RATINGS_CMD = 'python scripts/download_data.py imdb` and then `python -m mini_imdb.data.ratings'
@@ -41,9 +41,9 @@ def acclaimed_table(type_filter, genre, decade, platform, hidden):
                        platform=None if platform == 'All' else platform, hidden_gems=hidden)
     except (ImportError, FileNotFoundError):
         return pd.DataFrame({'note': [MISSING.format(what='Ratings', cmd=RATINGS_CMD)]})
-    df.insert(3, 'type', df['id'].map(catalog()['type']))
-    df['platforms'] = df['platforms'].map(', '.join)
-    return df.drop(columns=['id']).round({'score': 3})
+    return pd.DataFrame({'Title': df['title'], 'Where to watch': df['platforms'].map(', '.join),
+                         'IMDb rating': df['imdb_rating'].map('{:.1f}'.format), 'Votes': df['num_votes'].map('{:,}'.format),
+                         'Year': df['year'], 'Type': df['id'].map(catalog()['type'])})
 
 
 def stored_ids(stored):
@@ -84,11 +84,11 @@ def playlist_md(hours, mood, platforms, age, english, *picks):
     except INDEX_ERRORS:
         return NO_INDEX
     if not plan:
-        return starting_note(seeds) + '_Nothing fits that time budget with these filters._'
+        return starting_note(seeds) + '_Nothing fits that time budget with these filters. Try more hours or fewer filters._'
     total = sum(p['minutes'] for p in plan)
     lines = [f"### Your weekend: {len(plan)} films, {total // 60} h {total % 60} min"]
-    lines += [f"**{p['slot'].title()}: {p['title']}** · {p['minutes']} min · "
-              f"{', '.join(catalog().loc[p['id']].platforms)}  \n<small>{p['why']}</small>" for p in plan]
+    lines += [f"**{p['slot'].title()}: {p['title']}** · {p['minutes']} min  \n"
+              f"{where_to_watch(p['id'])}  \n<small>{p['why']}</small>" for p in plan]
     return starting_note(seeds) + '\n\n'.join(lines)
 
 
@@ -110,9 +110,10 @@ def seed_picker(lbl, demo):
 
 
 def acclaimed_tab(demo):
+    gr.Markdown('The best-rated titles by IMDb rating and number of votes, best first.')
     with gr.Row():
         a_type = gr.Radio(TYPES, value='Movie', label='Type')
-        a_genre = gr.Dropdown(sorted({g for gs in load_catalog().genres for g in gs}), label='Genre')
+        a_genre = gr.Dropdown([('All', ''), *sorted({g for gs in load_catalog().genres for g in gs})], value='', label='Genre')
         a_decade = gr.Dropdown(['All'] + [f'{d}s' for d in range(2020, 1910, -10)], value='All', label='Decade')
         a_plat = gr.Dropdown(['All'] + PLATFORMS, value='All', label='Platform')
         a_hidden = gr.Checkbox(label='Hidden gems (great but little-known)')
@@ -124,16 +125,18 @@ def acclaimed_tab(demo):
 
 
 def best_watches_tab(demo):
+    gr.Markdown(f'Ten picks for you, from {len(catalog()):,} titles that were on Netflix, Prime Video or Disney+ in late 2021.')
     b_seeds = seed_picker('Titles you liked (1–3)', demo)
     with gr.Accordion('Movie night: add what a friend liked', open=False):
         b_seeds += seed_picker('Titles your friend liked (1–3)', demo)
     with gr.Row():
         b_type = gr.Radio(TYPES, value='All', label='Type')
         b_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
+    with gr.Accordion('More filters: hidden gems, age limit, English only', open=False), gr.Row():
         b_hidden = gr.Checkbox(label='Hidden gems')
         b_age = age_picker()
         b_english = english_box()
-    b_out = gr.Markdown()
+    b_out = gr.Markdown(elem_classes='cards')
     b_liked_box = gr.CheckboxGroup(label='Liked one of these? Tick it and the list follows, also on your next visit',
                                    visible=False)
     b_box = gr.CheckboxGroup(label='Already seen? Tick to swap it out, untick to bring it back', visible=False)
@@ -147,13 +150,15 @@ def best_watches_tab(demo):
 
 
 def playlist_tab(demo):
+    gr.Markdown('Say how many hours you have and get films that fill them, in viewing order.')
     p_seeds = seed_picker('Films you liked (1–3)', demo)
     with gr.Row():
         p_hours = gr.Slider(2, 12, value=6, step=0.5, label='Hours you have')
         p_mood = gr.Radio(MOODS, value='any', label='Mood')
         p_plat = gr.CheckboxGroup(PLATFORMS, label='Services you have')
+    with gr.Accordion('More filters: age limit, English only', open=False), gr.Row():
         p_age = age_picker()
         p_english = english_box()
     p_btn = gr.Button('Plan my weekend', variant='primary')
-    p_out = gr.Markdown()
+    p_out = gr.Markdown('_Your plan will show here. Films you liked are optional._', elem_classes='cards')
     p_btn.click(playlist_md, [p_hours, p_mood, p_plat, p_age, p_english, *p_seeds], p_out)

@@ -67,7 +67,7 @@ def test_a_title_outside_the_catalogue_can_be_a_pick(data, monkeypatch):
     from mini_imdb.recommend import playlist
     from mini_imdb.ui.common import suggest_liked
     typed = types.SimpleNamespace(input_value='zorvath rising')
-    assert suggest_liked(typed).choices[0] == ('Zorvath Rising (2012) · Movie · not streaming here', 'Q1')
+    assert suggest_liked(typed).choices[0] == ('Zorvath Rising (2012) · Movie · not on the three services', 'Q1')
     monkeypatch.setattr(playlist, '_popularity', lambda cat, votes=None: np.zeros(len(cat)))
     rec = types.SimpleNamespace(rerank=lambda rows, scores, k, diversity: range(len(rows)))
     quality = pd.Series(1.0, CAT.id)

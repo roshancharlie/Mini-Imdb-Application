@@ -50,4 +50,5 @@ def review_columns(i):
         return '\n\n'.join(
             f"**{d['prob']:.0%} sure**{' · ' + ', '.join(d['aspects']) if d.get('aspects') else ''}  \n"
             f"<small>{d['text'][:600]}{'…' if len(d['text']) > 600 else ''}</small>" for d in items)
-    return fmt(pos, 'positive') + '\n\n' + source, fmt(neg, 'critical')
+    return ('#### 👍 Top positive reviews\n\n' + fmt(pos, 'positive') + '\n\n' + source,
+            '#### 👎 Top critical reviews\n\n' + fmt(neg, 'critical'))
