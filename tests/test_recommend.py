@@ -166,8 +166,9 @@ def test_same_series_is_rewarded_and_named(tmp_path):
     from mini_imdb.recommend.similar import Recommender, series_ids
     cat = pd.DataFrame({'id': ['a', 'b', 'c'], 'title': list('ABC'), 'year': [2000] * 3, 'type': ['Movie'] * 3,
                         **{c: [[], [], []] for c in ('directors', 'cast', 'genres', 'countries')}})
-    pd.DataFrame({'id': ['a', 'b'], 'wikidata_id': ['Q1', 'Q2']}).to_parquet(tmp_path / 'w.parquet')
-    pd.DataFrame({'wikidata_id': ['Q1', 'Q2'], 'series_id': ['Q9', 'Q9']}).to_parquet(tmp_path / 'x.parquet')
+    pd.DataFrame({'id': ['a', 'b', 'c'], 'wikidata_id': ['Q1', 'Q2', 'Q3']}).to_parquet(tmp_path / 'w.parquet')
+    # the last is a critics' list, not a series
+    pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3'], 'series_id': ['Q9', 'Q9', 'Q26705935']}).to_parquet(tmp_path / 'x.parquet')
     series = series_ids(cat, tmp_path / 'w.parquet', tmp_path / 'x.parquet')
     assert series == ['Q9', 'Q9', None] and series_ids(cat, tmp_path / 'none.parquet') == [None] * 3
     R = Recommender(cat, csr_matrix(np.ones((3, 1))), np.ones((3, 2)), year_w=0, series=series, series_w=0.2)

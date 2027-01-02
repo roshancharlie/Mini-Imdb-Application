@@ -12,8 +12,9 @@ import pandas as pd
 from scipy.sparse import csc_matrix, csr_matrix, load_npz
 from sklearn.preprocessing import normalize
 
-from mini_imdb.config import (ALSO_LIKED, EMB_W, INDEX, LANG_W, LIKED_W, SERIES_W, SIMILAR_DIVERSITY as DIVERSITY,
-                              SIMILAR_POOL as POOL, STRATEGY, TITLE_EXTRAS, TOPIC_W, WIKIDATA, YEAR_DECAY, YEAR_W)
+from mini_imdb.config import (ALSO_LIKED, EMB_W, INDEX, LANG_W, LIKED_W, NOT_SERIES, SERIES_W,
+                              SIMILAR_DIVERSITY as DIVERSITY, SIMILAR_POOL as POOL, STRATEGY, TITLE_EXTRAS,
+                              TOPIC_W, WIKIDATA, YEAR_DECAY, YEAR_W)
 from mini_imdb.data.catalog import load_catalog, norm_title
 from mini_imdb.recommend.diversify import diversify
 
@@ -22,7 +23,9 @@ NOTHING_SHARED = 'Similar story and themes'  # reason() when two titles share no
 BY_COUNTRY = {'India': 'Hindi', 'United States': 'English', 'United Kingdom': 'English', 'Canada': 'English',
               'Australia': 'English', 'South Korea': 'Korean', 'Japan': 'Japanese', 'France': 'French',
               'Spain': 'Spanish', 'Mexico': 'Spanish'}
-_VARIANT = re.compile(r'[\(\[][^\)\]]*(4k|uhd|tamil|telugu|hindi|malayalam|kannada|english|spanish|dub|subbed|'
+# what tells two listings of one film apart; not "Marvel's": Marvel's Daredevil is another title than Daredevil
+_VARIANT = re.compile(r"^marvel studios' |"
+                      r'[\(\[][^\)\]]*(4k|uhd|tamil|telugu|hindi|malayalam|kannada|english|spanish|dub|subbed|'
                       r'subtitled|version|extended cut)[^\)\]]*[\)\]]', re.I)
 
 
@@ -220,4 +223,4 @@ def series_ids(cat, mapping=WIKIDATA, extras=TITLE_EXTRAS) -> list:
         series = pd.read_parquet(extras, columns=['wikidata_id', 'series_id']).set_index('wikidata_id').series_id
     except (OSError, ValueError):
         return [None] * len(cat)
-    return [s if isinstance(s, str) else None for s in cat.id.map(item).map(series)]
+    return [s if isinstance(s, str) and s not in NOT_SERIES else None for s in cat.id.map(item).map(series)]

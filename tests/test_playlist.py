@@ -98,6 +98,7 @@ def test_same_year_parts_play_by_title():
 
 @pytest.mark.parametrize('title, name', [
     ('Ip Man 4: The Finale', 'ip man'), ('Rocky IV', 'rocky'), ('Ip Man 2 (4K UHD)', 'ip man'),
+    ("Marvel Studios' Black Panther", 'black panther'), ("Marvel's Daredevil", 'marvel s daredevil'),
     ('The Godfather Part II', 'the godfather'), ('Vivo', 'vivo'), ('1917', '1917')])
 def test_series_name_from_a_title(title, name):
     assert playlist._name(playlist._PART.sub('', playlist._VARIANT.sub('', title))) == name

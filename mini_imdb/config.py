@@ -61,6 +61,8 @@ SIMILAR_DIVERSITY = 0.05
 LANG_W = 0.05     # same original language
 TOPIC_W = 0.7     # Wikipedia topics: +0.045 held-out nDCG@10 over 3 splits, placebo +0.004 (results_collected_data.md)
 SERIES_W = 0.2    # same Wikidata series (Avengers 1 and 2): +0.012 held-out nDCG@10 over 3 splits
+# Wikidata files these lists as series too: a critics' best of the century, then films by Disney, Pixar, Sony and DreamWorks
+NOT_SERIES = {'Q26705935', 'Q56070713', 'Q2732470', 'Q65071834', 'Q26196748'}
 LIKED_W = 0.14    # films the same people like (README, Results)
 PAGE, PAGES = 10, 10  # the tab shows up to 100 titles, 10 per page
 
