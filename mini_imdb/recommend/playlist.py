@@ -12,7 +12,7 @@ import pandas as pd
 from mini_imdb.config import (BEAM as _BEAM, DESCRIBE, FITS_BOTH as _FITS_BOTH, MAX_FILM as _MAX_FILM,
                               MIN_FILM as _MIN_FILM, PLAYLIST_DIVERSITY as _DIVERSITY, PLAYLIST_POOL as _POOL, RATINGS,
                               REPEAT_PENALTY as _REPEAT_PENALTY)
-from mini_imdb.data.catalog import load_catalog, norm_title
+from mini_imdb.data.catalog import load_catalog, norm_title, on_platforms
 from mini_imdb.recommend.similar import NOTHING_SHARED, _VARIANT, _quality, original_languages
 
 _NOT_GENRES = {'international', 'independent', 'special interest', 'british', 'spanish-language', 'korean',
@@ -33,11 +33,22 @@ def _name(title):
     return norm_title(_VARIANT.sub('', title)) or title
 
 
+def _base_name(title):
+    """_name() without a part number or subtitle."""
+    return _name(_PART.sub('', _VARIANT.sub('', title)))
+
+
 def _popularity(cat, votes=None):
     """0..1 per row by vote count; a title without a count is treated as popular. None without data/ratings.parquet."""
-    if votes is None and RATINGS.exists():
-        votes = pd.read_parquet(RATINGS).set_index('id').num_votes
-    return None if votes is None else votes.rank(pct=True).reindex(cat.id).fillna(1).to_numpy()
+    if votes is None and not RATINGS.exists():
+        return None
+    rank = _vote_ranks() if votes is None else votes.rank(pct=True)
+    return rank.reindex(cat.id).fillna(1).to_numpy()
+
+
+@lru_cache(maxsize=1)
+def _vote_ranks():
+    return pd.read_parquet(RATINGS).set_index('id').num_votes.rank(pct=True)
 
 
 def _fame(cat):
@@ -76,7 +87,11 @@ def _scores(cat, seed_ids, rec, quality, friend_ids=()):
     if rec is None:
         from mini_imdb.recommend.similar import Recommender
         rec = Recommender.load()
-    per_seed = [np.array([outside[s][1] if s in outside else rec.profile_scores([s]) for s in seeds]) for seeds in people]
+    inside = [s for s in dict.fromkeys(sum(people, [])) if s not in outside]
+    found = {s: score for s, (_, score) in outside.items()}
+    if inside:  # all at once: thirteen titles take 44 ms, one by one 230
+        found |= zip(inside, rec.scores([rec.row[s] for s in inside]).T)
+    per_seed = [np.array([found[s] for s in seeds]) for seeds in people]
     rels = [np.clip(np.nan_to_num(scores.mean(axis=0)), 0, None) for scores in per_seed]
     rels = [r / (r.max() or 1) for r in rels]
     rel = np.mean(rels, axis=0)
@@ -98,24 +113,30 @@ def _scores(cat, seed_ids, rec, quality, friend_ids=()):
 
 def _listings(cat, names, rows):
     """Every listing of the marked rows: same name and type within a year, so not a remake or a namesake show."""
-    keys = list(zip(names.to_numpy(object), cat.type.to_numpy(object), cat.year.to_numpy()))
-    found = {(n, t, y + d) for (n, t, y), marked in zip(keys, rows) if marked for d in (-1, 0, 1)}
-    return np.array([key in found for key in keys])
+    def keys(at):
+        return zip(names.iloc[at], cat.type.iloc[at], cat.year.iloc[at])
+    marked = np.flatnonzero(rows)
+    found = {(n, t, y + d) for n, t, y in keys(marked) for d in (-1, 0, 1)}
+    out = names.isin(set(names.iloc[marked])).to_numpy(copy=True)
+    out[out] = [key in found for key in keys(np.flatnonzero(out))]
+    return out
 
 
 def known_ratings(cat):
     """Each row's age ratings from every service, without the ones that say nothing (NR, '74 min')."""
-    return [(_AGE_LIMITS['teens'] | ADULTS).intersection(r) for r in cat.age_ratings]
+    known = _AGE_LIMITS['teens'] | ADULTS
+    return [known.intersection(r) for r in cat.age_ratings]
 
 
-def _allowed(cat, seed_ids, types, platforms, seen_ids=(), age='', english=False):
+def _allowed(cat, seed_ids, types, platforms, seen_ids=(), age='', langs=None):
+    """langs: each row's original language, when only English titles are wanted."""
     ok = np.ones(len(cat), bool)
-    if english:
-        ok &= np.array([(lang or '').endswith('English') for lang in original_languages(cat)])  # also 'American English'
+    if langs is not None:
+        ok &= np.array([(lang or '').endswith('English') for lang in langs])  # also 'American English'
     if types:
         ok &= cat.type.isin(types).to_numpy()
     if platforms:
-        ok &= cat.platforms.map(lambda p: not set(p).isdisjoint(platforms)).to_numpy(bool)
+        ok &= on_platforms(cat, platforms)
     names = cat.title.map(_name)
     ok &= ~names.isin(set(names[cat.id.isin(seed_ids)])).to_numpy()
     if seen_ids:  # a seen film takes its other listings with it
@@ -127,6 +148,10 @@ def _allowed(cat, seed_ids, types, platforms, seen_ids=(), age='', english=False
     if age == 'kids':
         ok &= cat.genres.map(lambda g: 'kids' in g or _SCARY.isdisjoint(g)).to_numpy(bool)
     return ok
+
+
+def _langs(cat, rec):
+    return original_languages(cat) if rec is None else rec.langs  # reading them again takes 0.1 s
 
 
 def _top(cat, score, ok, k):
@@ -155,7 +180,7 @@ def best_watches(seed_ids, k=10, hidden_gems=False, types=None, platforms=None, 
     score, _, reason, rec = _scores(cat, seed_ids, rec, quality, friend_ids)
     if hidden_gems and (popularity := _popularity(cat, votes)) is not None:
         score = score * (1 - 0.8 * popularity)
-    ok = _allowed(cat, [*seed_ids, *friend_ids], types, platforms, seen_ids, age, english)
+    ok = _allowed(cat, [*seed_ids, *friend_ids], types, platforms, seen_ids, age, _langs(cat, rec) if english else None)
     rows = _top(cat, score, ok, max(_POOL, k))
     if rec is not None and rows:
         rows = [rows[n] for n in rec.rerank(rows, score[rows], k, _DIVERSITY)]
@@ -194,7 +219,7 @@ def _series_in_order(plan, cat, series):
     """Films of one series swap places so that the earlier comes first (same year: by title). Without a known series,
     the title decides (Ip Man 2, Ip Man 3); grouping two unrelated films that way only puts them by year."""
     rows = [i for i, _ in plan]
-    keys = [series[i] or _name(_PART.sub('', _VARIANT.sub('', cat.title.iat[i]))) for i in rows]
+    keys = [series[i] or _base_name(cat.title.iat[i]) for i in rows]
     for key in set(keys):
         at = [n for n, k in enumerate(keys) if k == key]
         for n, i in zip(at, sorted((rows[n] for n in at), key=lambda i: (cat.year.iat[i], cat.title.iat[i]))):
@@ -219,7 +244,7 @@ def weekend_playlist(seed_ids, hours=6.0, platforms=None, mood=None, min_quality
 
     budget = int(hours * 60)
     minutes = cat.duration_min.fillna(0).to_numpy().round().astype(int)
-    ok = _allowed(cat, seed_ids, ['Movie'], platforms, age=age, english=english) & (q >= min_quality)
+    ok = _allowed(cat, seed_ids, ['Movie'], platforms, age=age, langs=_langs(cat, rec) if english else None) & (q >= min_quality)
     ok &= (minutes >= _MIN_FILM) & (minutes <= min(_MAX_FILM, budget))
     pool = _top(cat, fit, ok, _POOL)
     if not pool:

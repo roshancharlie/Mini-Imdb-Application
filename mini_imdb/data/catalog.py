@@ -5,6 +5,7 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from mini_imdb.config import DATASET, SOURCES
@@ -54,6 +55,11 @@ def norm_title(title: str) -> str:
     if m:
         t = f'{m.group(2)} {m.group(1)}'
     return re.sub(r'[^0-9a-z\u0900-\u097f]+', ' ', t).strip()
+
+
+def on_platforms(cat: pd.DataFrame, platforms) -> np.ndarray:
+    """Which rows stream on any of these services."""
+    return np.array([not set(p).isdisjoint(platforms) for p in cat.platforms], bool)
 
 
 def canon_genre(genre: str) -> str:

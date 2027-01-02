@@ -30,9 +30,8 @@ class Rec:
     def reason(self, a, b):
         return 'Similar story and themes'
 
-    def profile_scores(self, seed_ids):
-        rows = [int(s[1:]) for s in seed_ids]
-        return np.array([max(1 / (1 + abs(i - r) / 10) for r in rows) for i in range(N)])
+    def scores(self, rows):
+        return 1 / (1 + np.abs(np.arange(N)[:, None] - np.array(rows)) / 10)
 
     def rerank(self, pool, score, k, diversity):
         genre = np.array([[g in gs for g in set(GENRES)] for gs in CAT.genres], float)
@@ -156,12 +155,8 @@ def test_movie_night_counts_both_people_equally():
     yours = ['t0', 't1', 't2']
     flat = pd.Series(1.0, index=CAT.id)
 
-    class MeanRec(Rec):  # averages the seeds, as the real one does, so pooling everyone's picks would fail here
-        def profile_scores(self, seed_ids):
-            return np.mean([super(MeanRec, self).profile_scores([s]) for s in seed_ids], axis=0)
-
     def night(a, b):
-        return playlist.best_watches(a, k=N, rec=MeanRec(), quality=flat, friend_ids=b)
+        return playlist.best_watches(a, k=N, rec=Rec(), quality=flat, friend_ids=b)
 
     out = night(yours, ['t30'])
     scores = {i: s for i, s, _ in out}
@@ -214,7 +209,7 @@ def test_age_limit(monkeypatch):
 
 def test_english_only(monkeypatch):
     langs = [['English', 'Hindi', None, 'American English'][i % 4] for i in range(N)]
-    monkeypatch.setattr(playlist, 'original_languages', lambda cat: langs)
+    monkeypatch.setattr(Rec, 'langs', langs, raising=False)
     assert {langs[int(i[1:])] for i, _, _ in best(english=True)} == {'English', 'American English'}
     assert {langs[int(d['id'][1:])] for d in plan(english=True)} <= {'English', 'American English'} and plan(english=True)
 

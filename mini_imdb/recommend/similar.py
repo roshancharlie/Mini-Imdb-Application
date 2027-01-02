@@ -15,7 +15,7 @@ from sklearn.preprocessing import normalize
 from mini_imdb.config import (ALSO_LIKED, EMB_W, INDEX, LANG_W, LIKED_W, NOT_SERIES, SERIES_W,
                               SIMILAR_DIVERSITY as DIVERSITY, SIMILAR_POOL as POOL, STRATEGY, TITLE_EXTRAS,
                               TOPIC_W, WIKIDATA, YEAR_DECAY, YEAR_W)
-from mini_imdb.data.catalog import load_catalog, norm_title
+from mini_imdb.data.catalog import load_catalog, norm_title, on_platforms
 from mini_imdb.recommend.diversify import diversify
 
 NOTHING_SHARED = 'Similar story and themes'  # reason() when two titles share no name, genre or country
@@ -39,6 +39,7 @@ class Recommender:
         self.lang_code = pd.factorize(self.langs)[0]  # -1 = unknown; far faster to compare than the names
         self.lang_w = lang_w
         self.topics = None if topics is None else normalize(topics.astype(np.float32))  # zeros where a title has none
+        self.has_topics = None if topics is None else self.topics.any(axis=1)
         self.topic_w = topic_w
         self.series = [None] * len(cat) if series is None else series
         self.series_code, self.series_w = pd.factorize(np.array(self.series, dtype=object))[0], series_w  # -1 = none
@@ -88,16 +89,11 @@ class Recommender:
         if self.topics is None:
             return 0.0
         cos = self.topics @ self.topics[rows].T
-        has = self.topics.any(axis=1)
+        has = self.has_topics
         if has.any():
             cos -= cos[has].mean(axis=0)
         cos[~has] = 0
         return self.topic_w * cos
-
-    def profile_scores(self, seed_ids) -> np.ndarray:
-        """Mean score of every row against the seeds, aligned to load_catalog() rows. Seeds are not removed."""
-        rows = [self.row[i] for i in seed_ids]
-        return self.scores(rows).mean(axis=1) if rows else np.zeros(len(self.ids), dtype=np.float32)
 
     def similar(self, id, k=10, types=None, platforms=None, diversity=DIVERSITY, quality_w=0.0, strategy=STRATEGY):
         """Up to k (id, score, reason). diversity 0..1 spreads the list out, quality_w 0..1 favours acclaimed titles."""
@@ -107,7 +103,7 @@ class Recommender:
         if types:
             keep &= self.cat.type.isin(types).to_numpy()
         if platforms:
-            keep &= self.cat.platforms.map(lambda p: not set(p).isdisjoint(platforms)).to_numpy()
+            keep &= on_platforms(self.cat, platforms)
         keep[q] = False
         pool, seen = [], {self._key(q)}
         for r in np.argsort(-rel, kind='stable'):

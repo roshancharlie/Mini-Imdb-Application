@@ -14,10 +14,10 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from mini_imdb.config import (ALL_NAMES, FAMOUS_VOTES, FUZZY_LEN, FUZZY_TITLES, MAX_CHARS, MIN_LEN, MISSING_YEAR_W as YEAR_W,
-                              TYPING_KNOWN, YEAR_DECAY, YEAR_W as LIKED_YEAR_W)
-from mini_imdb.data.catalog import load_catalog, once
-from mini_imdb.recommend.playlist import _PART, ADULTS, KIDS, _name, known_ratings
+from mini_imdb.config import (ALL_NAMES, FAMOUS_VOTES, FUZZY_LEN, FUZZY_TITLES, MAX_CHARS, MIN_LEN, MISSING_YEAR_W,
+                              TYPING_KNOWN, YEAR_DECAY, YEAR_W)
+from mini_imdb.data.catalog import load_catalog, on_platforms, once
+from mini_imdb.recommend.playlist import _PART, ADULTS, KIDS, _base_name, _name, known_ratings
 from mini_imdb.recommend.similar import _VARIANT, _quality
 from mini_imdb.search import describe
 from mini_imdb.search.autocomplete import TitleIndex, _allowed_errors, _words, fold
@@ -70,14 +70,14 @@ def _outside():
     """(names the app has, {name: row of its best-known outside title}, sorted names, typo index)."""
     titles, _ = describe._index()
     linked = _ids().notna()
-    have = {_full(t) for t in [*load_catalog().title.tolist(), *titles.title[linked].tolist()]}
+    have = _catalogue_names() | {_full(t) for t in titles.title[linked].tolist()}
     out = titles[~linked].sort_values('known', ascending=False, kind='stable')
     exact = {}
     for row, title in zip(out.index.tolist(), out.title.tolist()):
         name = fold(title)[:MAX_CHARS]
         if name not in have:
             exact.setdefault(name, row)
-    top = out.loc[list(exact.values())].sort_values('known', ascending=False, kind='stable').head(FUZZY_TITLES)
+    top = out.loc[list(exact.values())[:FUZZY_TITLES]]
     index = TitleIndex(pd.DataFrame({'id': top.index, 'title': top.title, 'name': top.title, 'year': top.year, 'type': top.type,
                                      'platforms': [[]] * len(top)}))
     known = top.known.to_numpy(float)
@@ -184,8 +184,7 @@ def _linked():
 
 def _series(title: str) -> tuple[str, str, bool]:
     """(name, name without a part number or subtitle, whether it had a part number)."""
-    title = _VARIANT.sub('', title)
-    return _name(title), _name(_PART.sub('', title)), bool(_PART.search(title).group(1))
+    return _name(title), _base_name(title), bool(_PART.search(_VARIANT.sub('', title)).group(1))
 
 
 def _same_series(a: tuple, b: tuple) -> bool:
@@ -202,10 +201,10 @@ def scores(row: int) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     story = v @ own
     story = (story - story.min()) / max(story.max() - story.min(), 1e-9)
     year = np.zeros(len(cat)) if pd.isna(title.year) else np.exp(
-        -np.abs((years - title.year).to_numpy(float, na_value=np.inf)) / 10)
+        -np.abs((years - title.year).to_numpy(float, na_value=np.inf)) / YEAR_DECAY)
     quality = _quality()  # None without data/ratings.parquet
     q = 1 if quality is None else quality.reindex(cat.index).fillna(quality.median()).to_numpy()
-    return cat, (story + YEAR_W * year) * q, _suitable(title, cat)
+    return cat, (story + MISSING_YEAR_W * year) * q, _suitable(title, cat)
 
 
 @lru_cache(maxsize=32)
@@ -225,7 +224,7 @@ def liked(wikidata_id: str) -> tuple[str, np.ndarray] | None:
     # a catalogue row without a story vector counts as average
     score = pd.Series(story - story.mean(), index=linked.index).reindex(cat.id).fillna(0).to_numpy()
     if pd.notna(title.year):
-        score = score + LIKED_YEAR_W * np.exp(-np.abs(cat.year.to_numpy(float) - title.year) / YEAR_DECAY)
+        score = score + YEAR_W * np.exp(-np.abs(cat.year.to_numpy(float) - title.year) / YEAR_DECAY)
     return title.title, score
 
 
@@ -251,12 +250,12 @@ def replacements(row: int, types=None, platforms=None, k=5) -> list[tuple[str, f
     cat, score, ok = scores(row)
     ok &= cat.type.isin(types or [title.type]).to_numpy()
     if platforms:
-        ok &= cat.platforms.map(lambda p: not set(p).isdisjoint(platforms)).to_numpy(bool)
+        ok &= on_platforms(cat, platforms)
     own = _series(title.title)
     series = np.array([_same_series(own, other) for other in _linked()[3]])
     out, seen = [], {_name(title.title)}
     for i in np.lexsort((-score, ~series)):
-        name = _name(_VARIANT.sub('', cat.title.iat[i]))
+        name = _name(cat.title.iat[i])
         if ok[i] and name not in seen:
             seen.add(name)
             out.append((cat.index[i], float(score[i]), 'same series' if series[i] else 'similar story'))
@@ -275,7 +274,7 @@ def can_describe() -> bool:
 
 def by_description(text: str, types=None, platforms=None, k=5) -> list[tuple[str, float, str]]:
     """The describe search over the catalogue only, as card_list rows."""
-    cat = load_catalog().set_index('id')
     found = describe.find(text, k=200, kind=(types or [None])[0], streaming=True)
-    ids = [i for i in dict.fromkeys(found.id) if not platforms or not set(cat.platforms[i]).isdisjoint(platforms)]
+    cat = load_catalog().set_index('id').loc[found.id.unique()]
+    ids = cat.index[on_platforms(cat, platforms)] if platforms else cat.index
     return [(i, 0.0, 'matches your description') for i in ids[:k]]

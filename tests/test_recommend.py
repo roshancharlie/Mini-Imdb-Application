@@ -71,10 +71,11 @@ def test_reason_without_shared_people(rec):
     assert all(reason for _, _, reason in rec.similar(bare))
 
 
-def test_profile_scores(rec, seed):
-    scores = rec.profile_scores([seed, load_catalog().id.iloc[1]])
-    assert scores.shape == (len(load_catalog()),) and np.isfinite(scores).all()
-    assert not rec.profile_scores([]).any()
+def test_scores_of_several_titles_equal_one_at_a_time(rec, seed):
+    rows = [rec.row[seed], 1]
+    together = rec.scores(rows)
+    assert together.shape == (len(load_catalog()), 2) and np.isfinite(together).all()
+    assert np.allclose(together, np.hstack([rec.scores([r]) for r in rows]), atol=1e-5)
 
 
 def test_fast(rec, seed):
