@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[2]
-SOURCES = {'Netflix': 'netflix_titles.csv', 'Prime Video': 'amazon_prime_titles.csv', 'Disney+': 'disney_plus_titles.csv'}
+from mini_imdb.config import DATASET, SOURCES
 
 _GENRE_FIXES = {'dramas': 'drama', 'comedies': 'comedy', 'thrillers': 'thriller', 'documentaries': 'documentary',
                 'romantic': 'romance', 'horror movies': 'horror', 'action-adventure': 'action & adventure',
@@ -86,7 +85,7 @@ def is_test_upload(title: str, cast: list[str]) -> bool:
 def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
     """One row per title. `id` is stable, `key` (norm_title|year|type) is the join key; list columns hold strings.
     `duration_min` is NaN for shows, `seasons` for movies."""
-    d = Path(dataset_dir) if dataset_dir else ROOT / 'dataset'
+    d = Path(dataset_dir) if dataset_dir else DATASET
     frames = []
     for platform, fname in SOURCES.items():
         f = pd.read_csv(d / fname)
@@ -98,10 +97,11 @@ def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
     raw['key'] = raw['title'].map(norm_title) + '|' + raw['year'].astype(str) + '|' + raw['type']
     raw['description'] = raw['description'].fillna('')
     raw['_dlen'] = raw['description'].str.len()
-    # keep the row with the longest description; take the union of platforms
+    # keep the row with the longest description; take the union of platforms and of their age ratings
     platforms = raw.groupby('key')['platform'].agg(lambda s: sorted(set(s)))
     cat = raw.sort_values('_dlen', ascending=False).drop_duplicates('key').set_index('key')
     cat['platforms'] = platforms
+    cat['age_ratings'] = raw.groupby('key')['rating'].agg(lambda s: sorted(set(s.dropna())))  # services can disagree
     cat = cat.reset_index().sort_values(['title', 'year']).reset_index(drop=True)
 
     dur = cat['duration'].fillna('')
@@ -119,5 +119,5 @@ def load_catalog(dataset_dir: str | None = None) -> pd.DataFrame:
     # after the ids, so dropping rows changes no other title's id
     cat = cat[[not is_test_upload(t, c) for t, c in zip(cat['title'], cat['cast'])]].reset_index(drop=True)
     cols = ['id', 'title', 'year', 'type', 'genres', 'genres_raw', 'description', 'cast', 'directors', 'countries',
-            'age_rating', 'duration_min', 'seasons', 'platforms', 'key']
+            'age_rating', 'age_ratings', 'duration_min', 'seasons', 'platforms', 'key']
     return cat[cols]

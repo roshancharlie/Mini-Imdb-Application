@@ -77,6 +77,16 @@ def test_votes_break_ties(tmp_path, monkeypatch):
     assert TitleIndex().suggest('loving')[0][0] == same.id.iloc[-1]
 
 
+def test_first_letters_lean_on_votes(tmp_path, monkeypatch):
+    cat = load_catalog()
+    wanted = cat.id[cat.title == 'Inception'].iloc[0]
+    (tmp_path / 'data').mkdir()
+    pd.DataFrame({'id': cat.id, 'num_votes': np.where(cat.id == wanted, 10 ** 6, 10)}).to_parquet(
+        tmp_path / 'data' / 'ratings.parquet')
+    monkeypatch.setattr(autocomplete, 'ROOT', tmp_path)
+    assert TitleIndex().suggest('i')[0][0] == wanted
+
+
 def test_other_names(tmp_path, monkeypatch):
     cat = load_catalog()
     show = cat[cat.title == 'La casa de papel'].iloc[0]

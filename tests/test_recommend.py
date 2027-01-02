@@ -5,7 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mini_imdb.data.catalog import ROOT, load_catalog
+from mini_imdb.config import INDEX
+from mini_imdb.data.catalog import load_catalog
 from mini_imdb.recommend.diversify import STRATEGIES, diversify
 
 
@@ -31,7 +32,7 @@ def test_diversify_skips_a_near_copy(strategy):
 
 @pytest.fixture(scope='module')
 def rec():
-    if not (ROOT / 'data' / 'index' / 'ids.json').exists():
+    if not (INDEX / 'ids.json').exists():
         pytest.skip('no data/index: run python scripts/build_index.py')
     from mini_imdb.recommend.similar import Recommender
     return Recommender.load()
@@ -92,7 +93,7 @@ def test_load_refuses_stale_index(tmp_path):
 
 
 def test_index_ids_match_catalogue():
-    path = ROOT / 'data' / 'index' / 'ids.json'
+    path = INDEX / 'ids.json'
     if not path.exists():
         pytest.skip('no data/index: run python scripts/build_index.py')
     assert json.loads(path.read_text()) == list(load_catalog().id)

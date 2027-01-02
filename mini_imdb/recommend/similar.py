@@ -1,6 +1,6 @@
 """"You may also like": word-count and sentence-embedding similarity between catalogue rows.
 
-Vectors come from scripts/build_index.py; the weights below from eval/eval_recommender.py.
+Vectors come from scripts/build_index.py; the weights (config.py) from eval/eval_recommender.py.
 """
 import json
 import re
@@ -12,18 +12,12 @@ import pandas as pd
 from scipy.sparse import csr_matrix, load_npz
 from sklearn.preprocessing import normalize
 
-from mini_imdb.data.catalog import ROOT, load_catalog, norm_title
+from mini_imdb.config import (EMB_W, INDEX, LANG_W, SERIES_W, SIMILAR_DIVERSITY as DIVERSITY,
+                              SIMILAR_POOL as POOL, STRATEGY, TITLE_EXTRAS, TOPIC_W, WIKIDATA, YEAR_DECAY, YEAR_W)
+from mini_imdb.data.catalog import load_catalog, norm_title
 from mini_imdb.recommend.diversify import diversify
 
-EMB_W = 0.5       # share of the embedding cosine; the rest is the word-count cosine
-YEAR_W = 0.2      # bonus of YEAR_W * exp(-|year gap| / YEAR_DECAY)
-YEAR_DECAY = 10.0
-POOL = 50         # candidates that diversity and quality re-rank
-STRATEGY = 'dpp'  # how diversity re-ranks them; this and DIVERSITY were picked by the eval's tuning half
-DIVERSITY = 0.05
-LANG_W = 0.05     # same original language
-TOPIC_W = 0.7     # Wikipedia topics: +0.045 held-out nDCG@10 over 3 splits, placebo +0.004 (results_collected_data.md)
-SERIES_W = 0.2    # same Wikidata series (Avengers 1 and 2): +0.012 held-out nDCG@10 over 3 splits
+NOTHING_SHARED = 'Similar story and themes'  # reason() when two titles share no name, genre or country
 # first production country -> language, where Wikidata has no original language
 BY_COUNTRY = {'India': 'Hindi', 'United States': 'English', 'United Kingdom': 'English', 'Canada': 'English',
               'Australia': 'English', 'South Korea': 'Korean', 'Japan': 'Japanese', 'France': 'French',
@@ -54,7 +48,7 @@ class Recommender:
         self.names = [norm_title(_VARIANT.sub('', t)) or t for t in cat.title]
 
     @classmethod
-    def load(cls, index_dir: str | Path = ROOT / 'data' / 'index') -> 'Recommender':
+    def load(cls, index_dir: str | Path = INDEX) -> 'Recommender':
         d = Path(index_dir)
         cat = load_catalog()
         if json.loads((d / 'ids.json').read_text()) != cat.id.tolist():
@@ -166,7 +160,7 @@ class Recommender:
             parts.append(f"both {', '.join(s.title() for s in g[:2])}")
         if (n := shared('countries')) and n[0] != 'United States':
             parts.append(f'both from {n[0]}')
-        text = ' · '.join(parts[:3]) or 'similar story and themes'
+        text = ' · '.join(parts[:3]) or NOTHING_SHARED
         return text[0].upper() + text[1:]
 
 
@@ -184,7 +178,7 @@ def _quality():
         return None
 
 
-def original_languages(cat, mapping=ROOT / 'data' / 'wikidata.parquet') -> list:
+def original_languages(cat, mapping=WIKIDATA) -> list:
     """Each row's original language from Wikidata, else from its first production country, else None."""
     try:
         w = pd.read_parquet(mapping, columns=['id', 'original_language'])
@@ -197,7 +191,7 @@ def original_languages(cat, mapping=ROOT / 'data' / 'wikidata.parquet') -> list:
             for f, c in zip(found, cat.countries)]
 
 
-def series_ids(cat, mapping=ROOT / 'data' / 'wikidata.parquet', extras=ROOT / 'data' / 'title_extras.parquet') -> list:
+def series_ids(cat, mapping=WIKIDATA, extras=TITLE_EXTRAS) -> list:
     """Each row's Wikidata series (scripts/title_extras.py), else None; all None without the files."""
     try:
         item = pd.read_parquet(mapping, columns=['id', 'wikidata_id']).drop_duplicates('id').set_index('id').wikidata_id

@@ -7,14 +7,9 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from mini_imdb.data.catalog import ROOT, load_catalog
-
-CANDIDATES = 500
-MAX_CHARS = 63  # one uint64 per title in the bit-parallel match
-EDIT_WEIGHT = 4.0
-POPULARITY_WEIGHT = 0.5
-MIN_NGRAM_SIMILARITY = 0.35  # below this, and with too many typos, a hit is noise
-SAME_NAME = 0.8  # another name this similar to the title adds nothing
+from mini_imdb.config import (CANDIDATES, EDIT_WEIGHT, MAX_CHARS, MIN_NGRAM_SIMILARITY, POPULARITY_WEIGHT, ROOT,
+                              SAME_NAME)
+from mini_imdb.data.catalog import load_catalog
 
 
 def _words(text: str) -> list[str]:
@@ -71,7 +66,9 @@ class TitleIndex:
     def __init__(self, cat: pd.DataFrame | None = None):
         cat = load_catalog() if cat is None else cat
         titles = len(cat)
-        cat = _with_other_names(cat)
+        if 'name' not in cat:
+            cat = _with_other_names(cat)
+        self.names = cat['name'].tolist()
         self.other = np.arange(len(cat)) >= titles
         self.ids = cat.id.tolist()
         self.types = cat.type.to_numpy()
@@ -138,13 +135,14 @@ class TitleIndex:
         q = fold(query or '')[:MAX_CHARS]
         if not q or not self.ids:
             return []
+        popular = min(2, max(POPULARITY_WEIGHT, 8 / len(q) ** 2)) * self.popularity
         by_word = (self.word_matrix @ self.by_word.transform([' '.join(_words(query))]).T).toarray().ravel()
         spaceless = (self.spaceless_matrix @ self.spaceless.transform(['^' + q]).T).toarray().ravel()
         similarity = np.maximum(by_word, spaceless)
 
         wanted = np.ones(len(self.ids), bool) if types is None else np.isin(self.types, list(types))
         # literal prefixes are always candidates: a 2-3 letter query has too many to leave to n-grams
-        retrieval = similarity + POPULARITY_WEIGHT * self.popularity + np.char.startswith(self.folded, q)
+        retrieval = similarity + popular + np.char.startswith(self.folded, q)
         rows = np.flatnonzero(wanted)
         if len(rows) > CANDIDATES:
             rows = rows[np.argpartition(-retrieval[rows], CANDIDATES)[:CANDIDATES]]
@@ -155,7 +153,7 @@ class TitleIndex:
         distance = np.minimum(prefix, substring + 0.6)
         close = np.minimum(prefix, substring) <= _allowed_errors(len(q))
         score = (EDIT_WEIGHT * np.where(close, 1 - distance / (len(q) + 1), 0) + by_word[rows]
-                 + POPULARITY_WEIGHT * self.popularity[rows]
+                 + popular[rows]
                  # a title's own name beats another title's other name that reads the same
                  + (self.folded[rows] == q) * np.where(self.other[rows], 0.4, 1))
         keep = close | (similarity[rows] >= MIN_NGRAM_SIMILARITY)

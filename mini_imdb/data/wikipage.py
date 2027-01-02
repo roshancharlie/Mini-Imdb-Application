@@ -10,11 +10,10 @@ from functools import lru_cache
 import pandas as pd
 import requests
 
+from mini_imdb.config import WIKIDATA as MAPPING, WIKIPEDIA_API as API
 from mini_imdb.data import wiki
-from mini_imdb.data.catalog import ROOT, norm_title
+from mini_imdb.data.catalog import norm_title
 
-API = 'https://en.wikipedia.org/w/api.php'
-MAPPING = ROOT / 'data' / 'wikidata.parquet'  # id -> wikipedia_title, from `python -m mini_imdb.data.wikidata`
 HEADING = re.compile(r'^(=+) (.+?) =+$')
 RECEPTION = re.compile(r'(critical )?(reception|response)|critical reaction|reviews', re.I)
 SCORE = re.compile(r'rotten tomatoes|metacritic|cinemascore|aggregator|approval rating', re.I)
@@ -84,10 +83,13 @@ def _lookup(id: str, title: str, year: int, kind: str) -> dict:
 
 
 def lookup(id: str, title: str, year: int, kind: str) -> dict:
-    """{'url', 'image', 'scores', 'reception'} for one catalogue title; {} if no article matches or Wikipedia can't be reached.
+    """{'url', 'image', 'scores', 'reception'} for one catalogue title; {} if no article matches, {'offline': True} if
+    Wikipedia can't be reached or asks for a pause.
 
     Only real answers are cached: a network error is retried on the next call."""
     try:
         return _lookup(id, title, int(year), kind)
-    except (requests.RequestException, KeyError, IndexError, ValueError):
+    except requests.RequestException:
+        return {'offline': True}
+    except (KeyError, IndexError, ValueError):
         return {}

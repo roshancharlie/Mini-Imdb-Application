@@ -2,6 +2,7 @@
 from mini_imdb.ui.common import MISSING, catalog, ratings
 
 
+OFFLINE = "_Wikipedia can't be reached right now, so critics' reviews are missing. Pick the title again in a minute._"
 NO_MODEL = MISSING.format(what='The sentiment model', cmd='python -m scripts.train_sentiment')
 
 
@@ -20,10 +21,11 @@ def title_reviews(i) -> tuple[list[str], str]:
     critics = w.get('reception', [])
     imdb_id = ratings()['imdb_id'].get(i) if 'imdb_id' in ratings() else None
     users = reviews_for(imdb_id) if isinstance(imdb_id, str) else []
+    offline = OFFLINE + '\n\n' if w.get('offline') else ''
     sources = ([f"critics' reception from [Wikipedia]({w['url']}) (CC BY-SA 4.0)"] if critics or w.get('scores') else []) + \
               (['IMDb user reviews from the Stanford Large Movie Review Dataset'] if users else [])
     scores = ''.join(f'\n- {x}' for x in w.get('scores', [])[:3])
-    note = (f"**Critics' scores**{scores}\n\n" if scores else '') + \
+    note = offline + (f"**Critics' scores**{scores}\n\n" if scores else '') + \
            (f"<small>Sources: {'; '.join(sources)}</small>" if sources else '')
     return critics + users, note
 
@@ -32,6 +34,8 @@ def review_columns(i):
     """Most convincing positive and critical reviews, side by side."""
     revs, source = title_reviews(i)
     if not revs:
+        if OFFLINE in source:
+            return source, ''
         none = '_No reviews found for this title on Wikipedia or in the offline set._'
         return none + '\n\n' + source, ''
     from mini_imdb.reviews.sentiment import split_reviews

@@ -32,30 +32,37 @@ cd Mini-Imdb-Application
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt -r requirements-dev.txt # the app, and the tools that build its data
 
-python scripts/build_index.py                           # recommender vectors (uses torch once)
+python scripts/download_describe.py                     # titles, plots, themes, series, vectors, model (about 400 MB)
+python scripts/build_index.py                           # the recommender's index
 python app.py                                           # http://127.0.0.1:7860
 ```
 
-Every tab opens without its data and shows the command that builds it. The rest is optional:
+Every tab opens without its data and shows the command that builds it. The rest is optional (without ratings, Best watches and Weekend playlist rank by similarity alone and say so):
 
 <details>
-<summary>👉 <b>Add ratings, reviews, plots and topics</b></summary>
+<summary>👉 <b>Add ratings, reviews and moods</b></summary>
 
 All of it goes into `data/`, which is gitignored.
 
 ```bash
 python scripts/download_data.py imdb                    # IMDb ratings files
-python -c "from mini_imdb.data.ratings import build_ratings; build_ratings()"
-python scripts/download_describe.py                     # Describe a film: titles, vectors, model (about 330 MB) and word index
+python -m mini_imdb.data.ratings                        # match them to the catalogue
 python -m scripts.fetch_reviews                         # offline reviews (Stanford IMDb set)
 python -m scripts.train_sentiment                       # sentiment model (GPU optional)
+python -m mini_imdb.reviews.mood                        # moods from descriptions (without it, from genres)
+```
+
+`download_describe.py` brings ready-made copies of the next data. To collect it fresh instead, delete `data/wikidata.parquet`, `data/wiki_pages.parquet` and `data/title_extras.parquet`, then:
+
+```bash
 python -m mini_imdb.data.wikidata                       # original languages, ids and awards
 python scripts/expand_titles.py && python -m scripts.title_extras  # hours: which titles share a series
 python -m scripts.scrape_wikipedia --input data/wikidata.parquet  # hours: Wikipedia plots and topics
-python scripts/build_index.py                           # again, to use the plots and topics
+python -m scripts.build_starring                        # more cast, from the scraped Wikipedia pages
+python scripts/build_index.py                           # again, to use them
 ```
 
-The recommender scores below need the Wikidata and Wikipedia steps. Without them it still works, with weaker matches.
+The recommender scores below were measured with freshly collected data.
 
 </details>
 
@@ -87,12 +94,12 @@ for title_id, score, reason in rec.similar('inception-2010', k=5):
 
 | Tab | What it does |
 |---|---|
-| **Search** | Typo-tolerant autocomplete ("incpetion" finds *Inception*) that also knows initials ("himym") and, after the Describe a film download, other names ("money heist" finds *La casa de papel*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. Critics' scores quoted on Wikipedia are shown apart, as facts rather than opinions. **Cast and crew filmography** lists everything a director or actor of the title has made (from Wikidata). |
-| **Describe a film** | Type what it's about ("a rat who can cook helps a kitchen boy in Paris") and get matching titles from 200,767 films and shows, streaming or not. Say roughly when it came out to narrow it down. When nothing stands out, a line above the results suggests what to add. |
+| **Search** | Ten well-known titles to start from, then typo-tolerant autocomplete ("incpetion" finds *Inception*) that also knows initials ("himym") and, after the Describe a film download, other names ("money heist" finds *La casa de papel*), title details, where to watch, IMDb rating, and **You may also like**: 10 similar titles, each with a reason (shared director, cast or genres) and a variety slider. **What reviewers say** shows the strongest positive and critical reviews side by side: critics' lines from the title's Wikipedia article and IMDb user reviews from an offline set. Critics' scores quoted on Wikipedia are shown apart, as facts rather than opinions. **Cast and crew filmography** lists everything a director or actor of the title has made (from Wikidata). A title the app lacks (needs the download above) gets similar ones it has; other text that matches nothing can be searched as a description. |
+| **Describe a film** | Type what it's about ("a rat who can cook helps a kitchen boy in Paris") and get matching titles from 200,767 films and shows, streaming or not. Say roughly when it came out, or where it was made, to narrow it down. When nothing stands out, a line above the results suggests what to add. |
 | **People** | Search any actor or director and see their films and series across industries (Bollywood, South Indian, Hollywood, British and more), with filters for industry, type, role and what you can stream. |
 | **Critically acclaimed** | Top titles by IMDb weighted rating, ranked within movies or shows, with filters for genre, decade and platform, plus a **hidden gems** mode (great but little-known). |
-| **Best watches for you** | Pick 1–3 titles you liked and get 10 picks matched to them, with a hint of quality. Filter by type, by the services you have, or by hidden gems. For a movie night, add a friend's titles: both people count equally. Tick a pick you have already seen and the next best takes its place; your browser remembers it, and unticking brings it back. |
-| **Weekend playlist** | Pick films you liked and how many hours you have. The app fills the time with films ordered opener → main → closer, with a spread of genres and an optional mood. |
+| **Best watches for you** | Opens with ten well-known, highly rated titles. Pick 1–3 titles you liked and get 10 picks matched to them, with a hint of quality. Each pick names the liked title it is closest to and, where there is one, what they share (director, cast, genres). Filter by type, by the services you have, or by hidden gems. For a movie night, add a friend's titles: both people count equally. For a family night, set an age limit (Teens or Kids, here and in Weekend playlist). It goes by the strictest age rating any service gives and leaves unrated titles out; Kids also leaves out horror and thrillers. It does not promise that a title suits children. Tick a pick you have already seen and the next best takes its place; your browser remembers it, and unticking brings it back. |
+| **Weekend playlist** | Say how many hours you have and, if you like, pick films you liked. The app fills the time with films ordered opener → main → closer, with a spread of genres and an optional mood. |
 
 The app needs no API key: critics' reviews and images come from Wikipedia.
 
@@ -108,9 +115,10 @@ The app needs no API key: critics' reviews and images come from Wikipedia.
 <details>
 <summary>👉 <b>Every part in detail</b></summary>
 
+- **Settings** (`mini_imdb/config.py`): every file path, web address, model name, limit and ranking weight in one place.
 - **Catalogue** (`mini_imdb/data/catalog.py`): the three platform files merged into one row per title, year and type, with canonical genres and accent-safe title matching.
 - **Recommender** (`mini_imdb/recommend/similar.py`): cosine similarity over word counts (description, genres, top-3 cast ×2, directors ×3, country, age rating), blended with `bge-small-en-v1.5` sentence embeddings (title, genres, description, Wikipedia plot) at weight 0.5. It adds the similarity of `bge-small` vectors of each title's Wikipedia topic categories ("Films about time travel", weight 0.7), a release-year bonus `0.2·exp(−|Δyear|/10)`, 0.05 for the same original language, 0.2 for the same Wikidata series, and a light diversity re-rank (DPP, 0.05). Weights were chosen on tuning halves of the films and checked on the held-out halves.
-- **Describe a film** (`mini_imdb/search/describe.py`): the sentence becomes a `bge-small` vector (ONNX, no torch) and is compared with one vector per title: its story, plus 0.1 of its Wikipedia topics, minus 0.2 of its name, so that "underdogs" doesn't only find films called *Underdogs*. A keyword search (BM25, `mini_imdb/search/keywords.py`) over names, genres and summaries adds up to 0.1, which catches names and places. A small, optional nudge favours titles with long Wikipedia articles, and a chosen decade lowers the others by 0.06 without hiding them.
+- **Describe a film** (`mini_imdb/search/describe.py`): the sentence becomes a `bge-small` vector (ONNX, no torch) and is compared with one vector per title: its story, plus 0.1 of its Wikipedia topics, minus 0.2 of its name, so that "underdogs" doesn't only find films called *Underdogs*. A keyword search (BM25, `mini_imdb/search/keywords.py`) over names, genres and summaries adds up to 0.1, which catches names and places. A small, optional nudge favours titles with long Wikipedia articles, and a chosen decade or country lowers the others by 0.06 without hiding them.
 - **Diversity** (`mini_imdb/recommend/diversify.py`): MMR, MSD, DPP, SSD and set-cover re-rankers, written from scratch. Best watches uses DPP at 0.1: with two or more liked titles it gave more varied lists and slightly better accuracy (+0.006 to +0.010 nDCG@10 on held-out viewers of two MovieLens samples).
 - **Acclaim** (`mini_imdb/recommend/quality.py`): IMDb weighted rating `v/(v+m)·R + m/(v+m)·C`, as a percentile within movies or within shows, since shows rate about a point higher.
 - **Autocomplete** (`mini_imdb/search/autocomplete.py`): TF-IDF character n-grams pick 500 candidates, then an edit-distance re-rank orders them.
@@ -169,8 +177,9 @@ Accuracy on the full IMDb test set (25,000 long reviews) and SST-2 validation (8
 <details>
 <summary>👉 <b>Search, acclaim and data matching</b></summary>
 
-- **Autocomplete:** on noisy queries built from real titles, hit@1 is 0.82–0.83 and hit@5 is 0.92 (two seeds), vs 0.47 / 0.51 for prefix matching. p95 latency is 6 ms. Other names come from Wikipedia (262 titles; 50 checked all pointed to the right title, one name was wrong): typed with a typo, 97% reach the first five, against 29% without them. Initials work for titles of three or more words, with or without a leading "The" and a subtitle, unless some title or word starts with those letters.
-- **Describe a film:** with a platform's one-line description as the query, the right title comes first among 201,750 for about 31% and in the first ten for 48%. Adding keyword search raised this from 32.8% to 35.3% and from 49.5% to 54.5% on another 1,000 descriptions, with the nudge on. Vague everyday descriptions do worse, as they fit many films.
+- **Autocomplete:** on noisy queries built from real titles, hit@1 is 0.82–0.83 and hit@5 is 0.92 (two seeds), vs 0.47 / 0.51 for prefix matching. p95 latency is 6 ms. Other names come from Wikipedia (262 titles; 50 checked all pointed to the right title, one name was wrong): typed with a typo, 97% reach the first five, against 29% without them. Initials work for titles of three or more words, with or without a leading "The" and a subtitle, unless some title or word starts with those letters. For the first three letters the votes count more: a film that a MovieLens viewer liked is then in the ten 10.9 points more often after one to four letters, in both viewer sets. Little-known titles need a few more letters.
+- **Nothing picked yet:** the opening list orders titles by quality times popularity. Over the whole catalogue it scored 0.166 nDCG@10 for 383 MovieLens viewers and 0.112 for 6,966 others, against 0.107 and 0.078 for quality alone; the gain stays when famous films count less. 70% and 65% of them had liked at least one of the ten (43% and 32% for quality alone). Without ratings the order is by Wikipedia article length, which is clearly weaker.
+- **Describe a film:** with a platform's one-line description as the query, the right title comes first among 201,750 for about 31% and in the first ten for 48%. Adding keyword search raised this from 32.8% to 35.3% and from 49.5% to 54.5% on another 1,000 descriptions, with the nudge on. Picking the right country took the first ten from 54.5% to 59.7% on 1,000 descriptions, and to 58.5% with one pick in five wrong; a wrong pick alone costs 4.8 points. Real posts by people trying to remember a film are much harder: the first ten held the film for 14% of 265 long ones. Vague everyday descriptions do worse, as they fit many films.
 - **Acclaim:** the weighted rating ties the raw IMDb rating at matching MovieLens preferences (Spearman 0.927 vs 0.929). It stays to stop flukes like 9.8 from 10 votes.
 - **IMDb join:** 76.7% of movies and 75.3% of shows matched. Against MovieLens' own IMDb links, 99.05% agree.
 

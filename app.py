@@ -8,9 +8,10 @@ from mini_imdb.ui.people import (FILM_COLUMNS, NO_PEOPLE, PEOPLE_NAMES, PICK_PER
                                  load_films, suggest_people)
 
 with gr.Blocks(title='Mini IMDb') as demo:
-    gr.Markdown(f'# 🎬 Mini IMDb\nSearch {len(catalog()):,} movies and shows on Netflix, Prime Video and Disney+.')
+    gr.Markdown(f'# 🎬 Mini IMDb\nSearch {len(catalog()):,} movies and shows listed on '
+                'Netflix, Prime Video and Disney+ in late 2021. Check the service before you rely on it.')
     with gr.Tab('Search'):
-        search.build_tab()
+        search.build_tab(demo)
 
     with gr.Tab('Describe a film'):
         describe.build_tab()
@@ -22,10 +23,10 @@ with gr.Blocks(title='Mini IMDb') as demo:
         lists.acclaimed_tab(demo)
 
     with gr.Tab('Best watches for you'):
-        lists.best_watches_tab()
+        lists.best_watches_tab(demo)
 
     with gr.Tab('Weekend playlist'):
-        lists.playlist_tab()
+        lists.playlist_tab(demo)
 
 if __name__ == '__main__':
     demo.launch(prevent_thread_lock=True)
