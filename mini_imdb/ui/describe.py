@@ -1,4 +1,6 @@
 """Describe a film tab: titles that match a sentence, streaming or not."""
+from functools import partial
+
 import gradio as gr
 import pandas as pd
 
@@ -9,17 +11,17 @@ EXAMPLES = ['a detective hunts a serial killer in Mumbai', 'a robot learns what 
             'a small-town team nobody believes in wins the championship']
 
 
-def describe_md(text, type_filter, streaming, known=True, decade='Any', country='Any'):
+def describe_md(text, type_filter, streaming, known=True, decade='Any', country='Any', k=10):
     from mini_imdb.search.describe import find
     if not (text or '').strip():
         return '_Describe the story in a sentence._'
     try:
-        found = find(text, kind=(types_arg(type_filter) or [None])[0], streaming=streaming, known=known,
+        found = find(text, k, kind=(types_arg(type_filter) or [None])[0], streaming=streaming, known=known,
                      decade=None if decade == 'Any' else int(decade[:4]), country=None if country == 'Any' else country)
     except (ImportError, FileNotFoundError):
         return MISSING.format(what='The description search', cmd='pip install -r requirements.txt && python scripts/download_describe.py')
     out = []
-    if len(found) == 10 and found.score.iat[0] - found.score.iat[-1] < UNSURE_GAP:
+    if len(found) >= 10 and found.score.iat[0] - found.score.iat[9] < UNSURE_GAP:
         when = ', or pick a decade under “Released around”' if decade == 'Any' else ''
         out.append(f'_Several titles could fit. Try adding a name or a place{when}._')
     for n, r in enumerate(found.itertuples(), 1):
@@ -45,5 +47,9 @@ def build_tab():
         button = gr.Button('Find', variant='primary')
     gr.Examples(EXAMPLES, text)
     out = gr.Markdown()
+    more = gr.Button('Show ten more', visible=False)
+    inputs = [text, kind, streaming, known, decade, country]
     gr.on([text.submit, button.click, kind.change, streaming.change, known.change, decade.change, country.change],
-          describe_md, [text, kind, streaming, known, decade, country], out)
+          describe_md, inputs, out)
+    more.click(partial(describe_md, k=20), inputs, out)
+    out.change(lambda md: gr.Button(visible='**10. ' in md and '**11. ' not in md), out, more, show_progress='hidden')

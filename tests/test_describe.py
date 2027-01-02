@@ -4,6 +4,7 @@ import pytest
 
 from mini_imdb.search import describe, keywords
 from mini_imdb.ui import describe as tab
+from mini_imdb.ui.common import catalog
 from scripts.download_describe import country_table
 
 
@@ -11,10 +12,11 @@ from scripts.download_describe import country_table
 def small(monkeypatch):
     titles = pd.DataFrame({'title': ['Robo', 'Goal', 'Robo Show'], 'year': pd.array([2001, None, 2005], 'Int64'), 'type': ['Movie', 'Movie', 'TV Show'],
                            'genres': [['drama film'], ['sports film'], []], 'summary': ['A robot.', None, 'Robots.'],
-                           'wikipedia_url': ['https://en.wikipedia.org/wiki/Robo', None, 'u'], 'id': [None, tab.catalog().index[0], None], 'known': [0, 0, 5]})
+                           'wikipedia_url': ['https://en.wikipedia.org/wiki/Robo', None, 'u'], 'id': [None, catalog().index[0], None], 'known': [0, 0, 5]})
     monkeypatch.setattr(describe, '_index', lambda: (titles, np.array([[1, 0], [0, 1], [.9, 0]], np.float32)))
     monkeypatch.setattr(describe, 'encode', lambda texts: np.array([[1, .1]], np.float32))
     monkeypatch.setattr(describe, '_keywords', lambda: lambda text: np.array([0, 0, 0], np.float32))
+    monkeypatch.setattr(describe, '_hubs', lambda: 0)
 
 
 def test_find_ranks_and_filters(small):
@@ -23,6 +25,18 @@ def test_find_ranks_and_filters(small):
     assert describe.find('a robot', kind='TV Show').title.tolist() == ['Robo Show']
     assert describe.find('a robot', streaming=True).title.tolist() == ['Goal']
     assert describe.find('  ').empty
+
+
+def test_a_title_that_matches_everything_is_turned_down(small, monkeypatch, tmp_path):
+    np.save(tmp_path / 'vectors.npy', np.array([[.9, .9], [1, 0], [0, 1]], np.float32))  # the first is close to both
+    monkeypatch.setattr(describe, 'FOLDER', tmp_path)
+    monkeypatch.setattr(describe, 'encode', lambda texts: np.eye(2, dtype=np.float32))
+    describe.build_hubs(['a', 'b'])
+    hubs = np.load(tmp_path / 'hubs.npy')
+    assert np.allclose(hubs, [.9, .5, .5])
+    monkeypatch.setattr(describe, 'encode', lambda texts: np.array([[1, .1]], np.float32))
+    monkeypatch.setattr(describe, '_hubs', lambda: hubs)
+    assert describe.find('a robot', known=False).title.tolist() == ['Robo Show', 'Robo', 'Goal']
 
 
 def test_a_decade_leans_but_never_hides(small, monkeypatch):
@@ -76,6 +90,7 @@ def test_tab_text(small, monkeypatch):
     md = tab.describe_md('a robot', 'All', False)
     assert '**2. Robo** (2001)' in md and '[Wikipedia](https://en.wikipedia.org/wiki/Robo)' in md
     assert '**3. Goal** · Movie' in md and 'sports film' in md  # no year and no summary
+    assert '**3. ' not in tab.describe_md('a robot', 'All', False, k=2)
     assert tab.describe_md('', 'All', False).startswith('_Describe')
 
     def missing():
@@ -97,7 +112,7 @@ def test_hint_only_when_nothing_stands_out(small, monkeypatch):
 
 
 def test_catalogue_ids(tmp_path):
-    a, b = tab.catalog().index[:2]
+    a, b = catalog().index[:2]
     titles = pd.DataFrame({'wikidata_id': ['Q1', 'Q2', 'Q3', 'Q4'], 'streaming_id': [a, None, None, 'gone']})
     pd.DataFrame({'id': [b], 'wikidata_id': ['Q2']}).to_parquet(tmp_path / 'w.parquet')
     assert describe.catalogue_ids(titles, tmp_path / 'w.parquet').fillna('').tolist() == [a, b, '', '']

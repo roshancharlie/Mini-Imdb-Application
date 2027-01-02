@@ -5,15 +5,17 @@ were chosen on half of the MovieLens films the catalogue lacks, and checked on t
 liked.
 """
 import re
+import sqlite3
 from bisect import bisect_left
+from contextlib import closing
 from difflib import get_close_matches
 from functools import lru_cache
 
 import numpy as np
 import pandas as pd
 
-from mini_imdb.config import (FUZZY_LEN, FUZZY_TITLES, MAX_CHARS, MIN_LEN, MISSING_YEAR_W as YEAR_W, TYPING_KNOWN, YEAR_DECAY,
-                              YEAR_W as LIKED_YEAR_W)
+from mini_imdb.config import (ALL_NAMES, FAMOUS_VOTES, FUZZY_LEN, FUZZY_TITLES, MAX_CHARS, MIN_LEN, MISSING_YEAR_W as YEAR_W,
+                              TYPING_KNOWN, YEAR_DECAY, YEAR_W as LIKED_YEAR_W)
 from mini_imdb.data.catalog import load_catalog, once
 from mini_imdb.recommend.playlist import _PART, ADULTS, KIDS, _name, known_ratings
 from mini_imdb.recommend.similar import _VARIANT, _quality
@@ -113,8 +115,18 @@ def _listed(row: int, rows: list) -> bool:
         for n in rows)
 
 
+def elsewhere(name: str, votes=0, path=ALL_NAMES) -> tuple | None:
+    """(title, year) of the most voted IMDb title with this folded name, if it has that many votes; None without the file."""
+    try:
+        with closing(sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True)) as db:
+            return db.execute('select title, year from titles where name = ? and votes >= ?', (name, votes)).fetchone()
+    except sqlite3.Error:
+        return None
+
+
 def spot(text: str, catalogue: TitleIndex):
-    """None: say nothing. ('missing', row of the describe table). ('unknown', None): no title of that name."""
+    """None: say nothing. ('missing', row of the describe table). ('unknown', None): no title of that name.
+    ('elsewhere', (title, year)): a real one that not even the describe table has."""
     text = (text or '').strip()
     q = fold(text)[:MAX_CHARS]
     if len(q) < MIN_LEN or ' · ' in text or q in _catalogue_names():  # ' · ': a suggestion's label, not typing
@@ -130,6 +142,10 @@ def spot(text: str, catalogue: TitleIndex):
     if q in have:
         return None
     row = exact.get(q)
+    if 0 not in prefix and (famous := elsewhere(q, FAMOUS_VOTES)):
+        year = None if row is None else describe._index()[0].year[row]
+        if row is None or pd.isna(year) or abs(year - (famous[1] or year)) > 1:  # not the same film
+            return 'elsewhere', famous
     if row is not None:
         if 0 in prefix and describe._index()[0].known[row] < TYPING_KNOWN:
             return None
@@ -150,7 +166,8 @@ def spot(text: str, catalogue: TitleIndex):
         title = _words(catalogue.names[n])
         if typed and all(get_close_matches(w, title, 1, 0.75) for w in typed):
             return None
-    return 'unknown', None
+    found = elsewhere(q)
+    return ('elsewhere', found) if found else ('unknown', None)
 
 
 @once

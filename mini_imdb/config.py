@@ -16,6 +16,7 @@ WIKIDATA = DATA / 'wikidata.parquet'  # catalogue id -> Wikidata item, from `pyt
 WIKI_PAGES = DATA / 'wiki_pages.parquet'  # from download_describe.py or the Wikipedia scraper (CC BY-SA); optional
 TITLE_EXTRAS = DATA / 'title_extras.parquet'
 ALSO_LIKED = DATA / 'also_liked.npz'  # from scripts/also_liked.py; optional
+ALL_NAMES = DATA / 'names.sqlite'  # from scripts/all_names.py; optional
 TITLES_EXPANDED = DATA / 'titles_expanded.parquet'
 STARRING = DATA / 'starring.parquet'
 REVIEWS = DATA / 'reviews.parquet'
@@ -95,6 +96,7 @@ SAME_NAME = 0.8  # another name this similar to the title adds nothing
 MIN_LEN = 4  # letters typed before anything is said
 FUZZY_LEN = 6  # from this length a title with one typo still counts
 TYPING_KNOWN = 1.5  # while the text still starts a catalogue title, only a well-known outside title is worth saying
+FAMOUS_VOTES = 10_000  # an IMDb title with this many votes is named before a little-known namesake
 FUZZY_TITLES = 20_000  # the best-known outside titles, searched with typos; the rest only by exact name
 MISSING_YEAR_W = 0.15  # closeness in year added to story similarity; shared genres added nothing on top
 
@@ -104,6 +106,9 @@ DESCRIBE_TOPIC_W, TITLE_W = 0.1, 0.2  # already in the published vectors; changi
 # not 6, for 0.7 points on the platform descriptions; 0.06 costs 6 points and buries little-known films
 KNOWN_W = 0.03
 KEYWORD_W = 0.1  # chosen on 1,000 platform descriptions; on 1,000 others, first place went from 32.8% to 35.3%
+# takes from titles that match almost any description; on 2,000 new descriptions first place went from 37.5% to 38.0%,
+# and without the names in them from 14.8% to 15.2%
+HUB_W = 0.5
 # lowers other decades but keeps them, as people misremember: hiding them loses the title when the decade is wrong
 DECADE_W = 0.06
 COUNTRY_W = 0.06  # like DECADE_W; its gain is in the README

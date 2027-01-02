@@ -64,6 +64,9 @@ def missing_notice(text, type_filter='All', platforms=None):
     if kind == 'unknown':
         md = (f'**No title called "{_plain(text)}" was found.** Check the spelling'
               f"{', or describe what it is about' if ask else ''}.")
+    elif kind == 'elsewhere':
+        title, year = row
+        md = f"**{_plain(title)}{f' ({year})' if year else ''} isn't in this app's lists.**"
     else:
         t = missing.describe._index()[0].loc[row]
         year = f' ({t.year})' if pd.notna(t.year) else ''

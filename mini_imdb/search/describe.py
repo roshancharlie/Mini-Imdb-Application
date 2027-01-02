@@ -8,8 +8,8 @@ The keyword search catches names and places that a vector blurs.
 import numpy as np
 import pandas as pd
 
-from mini_imdb.config import (ASK, COUNTRY_W, DECADE_W, DESCRIBE as FOLDER, KEYWORD_W, KNOWN_W, MAX_TOKENS, RATINGS,
-                              WIKIDATA)
+from mini_imdb.config import (ASK, COUNTRY_W, DECADE_W, DESCRIBE as FOLDER, HUB_W, KEYWORD_W, KNOWN_W, MAX_TOKENS,
+                              RATINGS, WIKIDATA)
 from mini_imdb.data.catalog import load_catalog, once
 from mini_imdb.search import keywords
 
@@ -77,6 +77,19 @@ def _keywords():
     return keywords.load(FOLDER / 'keywords.npz')
 
 
+def build_hubs(descriptions: list[str]) -> None:
+    """How well each title matches descriptions in general: the mean of its ten best matches among these."""
+    asked = np.concatenate([encode([ASK + d for d in descriptions[i:i + 32]]) for i in range(0, len(descriptions), 32)])
+    vectors = np.load(FOLDER / 'vectors.npy').astype(np.float32)
+    parts = (asked @ vectors[i:i + 10_000].T for i in range(0, len(vectors), 10_000))  # in parts, to save memory
+    np.save(FOLDER / 'hubs.npy', np.concatenate([np.sort(p, axis=0)[-10:].mean(axis=0) for p in parts]))
+
+
+@once
+def _hubs():
+    return np.load(FOLDER / 'hubs.npy')
+
+
 def catalogue_ids(titles: pd.DataFrame, wikidata=WIKIDATA, imdb=FOLDER / 'imdb.parquet',
                   ratings=RATINGS) -> pd.Series:
     """The app's id of each title that streams. data/wikidata.parquet, if built, adds the Disney+ ones the download leaves
@@ -101,6 +114,10 @@ def find(text: str, k: int = 10, kind: str | None = None, streaming: bool = Fals
     if not text.strip():
         return titles.iloc[:0]
     score = vectors @ encode([ASK + text.strip()])[0] + KEYWORD_W * _keywords()(text)
+    try:
+        score -= HUB_W * _hubs()
+    except FileNotFoundError:  # data from before this step
+        pass
     if known:
         score += KNOWN_W * titles.known.to_numpy(np.float32)
     if decade:

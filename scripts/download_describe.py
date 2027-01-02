@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mini_imdb.config import (DESCRIBE as FOLDER, HF_DATASET as DATASET, HF_MODEL as MODEL, TITLE_EXTRAS,  # noqa: E402
                               WIKI_PAGES, WIKIDATA)
 from mini_imdb.data.catalog import load_catalog  # noqa: E402
-from mini_imdb.search.describe import OTHER, build_keywords  # noqa: E402
+from mini_imdb.search.describe import OTHER, build_hubs, build_keywords  # noqa: E402
 from scripts import also_liked  # noqa: E402
 
 FILES = [(MODEL, 'model', 'onnx/model.onnx'), (MODEL, 'model', 'tokenizer.json'),
@@ -92,6 +92,8 @@ def main():
         print(f'saved {target}')
     build_keywords()
     print(f"saved {FOLDER / 'keywords.npz'}")
+    build_hubs(load_catalog().description.sample(1000, random_state=0).tolist())
+    print(f"saved {FOLDER / 'hubs.npy'}")
     download_title_data()
     also_liked.main()
 

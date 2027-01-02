@@ -37,6 +37,7 @@ def data(monkeypatch):
     vectors = np.array([[1, 0], [1, 0], [1, 0], [.5, .5], [1, 0], [.9, .1]], np.float32)
     monkeypatch.setattr(describe, '_index', lambda: (titles, vectors))
     monkeypatch.setattr(describe, '_keywords', lambda: lambda text: np.zeros(6, np.float32))
+    monkeypatch.setattr(describe, '_hubs', lambda: 0)
     monkeypatch.setattr(describe, '_model', lambda: None)
     monkeypatch.setattr(describe, 'encode', lambda texts: np.array([[1, 0]], np.float32))
     monkeypatch.setattr(missing, '_quality', lambda: None)
@@ -72,6 +73,30 @@ def test_a_title_outside_the_catalogue_can_be_a_pick(data, monkeypatch):
     quality = pd.Series(1.0, CAT.id)
     best = playlist.best_watches(['Q1', 'no such id'], types=['Movie'], rec=rec, quality=quality)
     assert best[0][0] == ADULT and best[0][2] == 'close to Zorvath Rising'
+
+
+def test_a_name_only_imdb_knows_is_not_called_unknown(data, monkeypatch, tmp_path):
+    from scripts.all_names import build, rows
+    columns = 'tconst titleType primaryTitle isAdult startYear genres'.split()
+    table = [['tt1', 'movie', 'Blorptown', '0', '1999', 'Drama'], ['tt2', 'short', 'Blorptown', '0', r'\N', 'Comedy'],
+             ['tt3', 'movie', 'Grownup Blorp', '1', '2001', 'Adult'], ['tt4', 'tvEpisode', 'Blorp Pilot', '0', '2001', r'\N'],
+             ['tt5', 'movie', 'Blorp Listed', '0', '2001', 'Drama'], ['tt6', 'movie', 'Blorp Plan', '0', r'\N', 'Drama']]
+    found = list(rows(['\t'.join(r) for r in [columns, *table]], {'tt1': 10, 'tt2': 50}, {'tt5'}))
+    assert [r[1:] for r in found] == [('Blorptown', 1999, 'Movie', 10), ('Blorptown', None, 'Movie', 50)]
+    build(tmp_path / 'names.sqlite', found)
+    monkeypatch.setattr(missing.elsewhere, '__defaults__', (0, tmp_path / 'names.sqlite'))
+    assert spot('blorptown') == ('elsewhere', ('Blorptown', None))
+    assert tab.missing_notice('blorptown')[0] == "**Blorptown isn't in this app's lists.**"
+    assert missing.elsewhere('blorptown', path=tmp_path / 'none.sqlite') is None
+
+
+def test_a_famous_title_is_named_before_its_little_known_namesake(data, monkeypatch):
+    found = {}
+    monkeypatch.setattr(missing, 'elsewhere', lambda name, votes=0: found.get(name))
+    found['zorvathrising'] = ('Zorvath Rising', 1988)
+    assert spot('zorvath rising') == ('elsewhere', ('Zorvath Rising', 1988))
+    found['zorvathrising'] = ('Zorvath Rising', 2013)  # the same film, a year apart
+    assert spot('zorvath rising') == ('missing', 0)
 
 
 def test_the_type_and_platform_filters_apply_to_replacements(data):
